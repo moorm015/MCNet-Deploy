@@ -20,7 +20,10 @@ def build(ref, folder):
         p.write_bytes(data)
         index.append('    ["%s"]=%d,'%(name,zlib.adler32(data)))
     header='local revision="%s"\nlocal expected={\n%s\n}\n'%(rev,'\n'.join(index))
-    (folder/'bootstrap').write_bytes(header.encode()+fetch('installer/install.lua'))
+    engine='installer/recover.lua'
+    if not check_output(['git','ls-tree',rev,'--',engine]):
+        engine='installer/install.lua'  # pre-RC3 kits
+    (folder/'bootstrap').write_bytes(header.encode()+fetch(engine))
     print(rev,len(entries),'verified source entries in',folder)
 if __name__=='__main__':
     build(sys.argv[1],Path(sys.argv[2]))

@@ -36,7 +36,7 @@ local function selected(src,role)
     return files
 end
 local noop=function() end
-term={getSize=function() return 51,19 end,isColor=function() return true end,
+term={setCursorBlink=noop,getSize=function() return 51,19 end,isColor=function() return true end,
       clear=noop,setCursorPos=noop,setBackgroundColor=noop,setTextColor=noop,
       write=noop,current=function() return {} end,redirect=noop}
 write=noop
@@ -56,25 +56,41 @@ parallel={waitForAny=function(...)
     for _,task in ipairs({...}) do
         local c=coroutine.create(task)
         local ok,msg=coroutine.resume(c)
-        assert(ok and coroutine.status(c)=="suspended",msg or "task returned")
+        assert(ok,msg)
+        if coroutine.status(c)=="dead" then return end
     end
     coroutine.yield("ready")
 end}
 local function boot()
+    setmetatable(_G,nil) -- discard legacy os.run metatable across simulated boots
     local c=coroutine.create(function() return os.run({},"startup") end)
     local ok,msg=coroutine.resume(c)
     assert(ok and msg=="ready",tostring(msg))
 end
-local function installer(src)
+local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"
+local function web(src,filter)
     local code=src["installer/install.lua"]
-    local pin=code:match('or "(%x+)"')
-    local prefix="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
+    local engine=src["installer/recover.lua"] or code
+    local pin=engine:match('or "(%x+)"')
+    local prefix=base..pin.."/"
     http={get=function(url)
-        assert(url:sub(1,#prefix)==prefix,url)
-        local s=assert(src[url:sub(#prefix+1)],url)
-        return {readAll=function() return (s:gsub("\n$","")) end,close=noop}
+        local name
+        if url==base.."main/installer/install.lua" then name="installer/install.lua"
+        elseif src["installer/recover.lua"] and url==base..code:match('local pin="(%x+)"').."/installer/recover.lua" then
+            name="installer/recover.lua"
+        else
+            assert(url:sub(1,#prefix)==prefix,url)
+            name=url:sub(#prefix+1)
+        end
+        local s=assert(src[name],name):gsub("\n$","")
+        if filter then s=filter(name,s) end
+        if not s then return nil,"Could not connect" end
+        return {readAll=function() return s end,close=noop}
     end}
-    return assert(loadstring(code,"@.mcnet-installer.lua"))
+end
+local function installer(src)
+    web(src)
+    return assert(loadstring(src["installer/install.lua"],"@.mcnet-installer.lua"))
 end
 local mail=".mcnet/messages.lua"
 local valid="return "..textutils.serialize({inbox={{id="I",unread=true,text="saved mail"}},
@@ -110,6 +126,218 @@ local function seed(role,capacity,src)
     end
 end
 
+do
+-- Drive the installed startup, kernel, app manager and console via CraftOS
+-- events. Keep program downloads separate from the legacy menu's disk file.
+local function menu(events,answers)
+    local output,reboot={},false
+    local oldPrint,oldError,oldRead,oldPull=print,printError,read,os.pullEvent
+    print=function(s) output[#output+1]=tostring(s) end
+    printError=print
+    os.reboot=function() reboot=true coroutine.yield("reboot") end
+    os.pullEvent=function()
+        if #events>0 then return "char",table.remove(events,1) end
+        return coroutine.yield("wait")
+    end
+    read=function() return table.remove(answers,1) or "" end
+    boot()
+    print,printError,read,os.pullEvent=oldPrint,oldError,oldRead,oldPull
+    local transcript=table.concat(output,"\n")
+
+    assert(#events==0 and #answers==0,transcript)
+    return reboot,transcript
+end
+local function proposal()
+    return menu({"2","2"},{"TWR-069","TERST","TERST","HOME","MCNet","y","ACCEPT","y"})
+end
+
+os.getComputerID=function() return 69 end
+newDisk(1000000)
+installer(rc2)()
+web(rc2)
+local saved,notice=proposal()
+assert(not saved and notice:find("Previous code backup released") and not exists(".mcnet/device.lua"))
+assert(menu({"1"},{""}))
+boot()
+local function identity() return dofile("services/system/device_config.lua").load() end
+local missing=identity()
+print("RC2 after ACCEPT and sync",missing.systemName,missing.type,missing.status)
+assert(missing.systemName=="MCNET-69" and missing.type=="UNKNOWN" and missing.status=="OFFLINE")
+-- Upgrade this same unconfigured RC2 computer, then configure it in RC3.
+web(source)
+assert(not menu({"1"},{"ACCEPT","y"}))
+assert(menu({"1"},{""}))
+boot()
+assert(proposal())
+for i=1,2 do
+    remount(1000000)
+    boot()
+    local d=identity()
+    assert(d.systemName=="TERST" and d.computerID==69 and d.type=="TOWER" and d.address=="TWR-069")
+end
+print("PASS RC2 default recovered by RC3 menu and configuration")
+os.getComputerID=function() return 47 end
+
+
+-- Full legacy menu, not direct installer calls. Leave 18 KB including
+-- abandoned staging from a failed RC1 installation.
+local function legacyDisk()
+    local check=seed("TEST",1000000,legacy)
+    put(".mcnet-update/owner","MCNET2")
+    put(".mcnet-update/new/services/communications/core_server.lua",string.rep("x",24576))
+    put(".mcnet-update/new/old-stage",string.rep("x",237000))
+    local extra=string.rep("u",getFreeSpace("")-18000)
+    put("fixture-data",extra)
+    return function(rollback)
+        assert(diskRead("fixture-data")==extra)
+        check(rollback)
+    end
+end
+local function checkMail()
+    local m=dofile(mail)
+    assert(#m.inbox==1 and m.inbox[1].id=="I" and m.inbox[1].text=="saved mail" and m.inbox[1].unread)
+    assert(#m.outbox==3 and m.outbox[1].id=="O" and m.outbox[1].text=="pending")
+    assert(m.outbox[2].status=="STORED" and m.outbox[3].status=="DELIVERED")
+end
+local function offline(path)
+    http=nil
+    assert(os.run({},path,"rollback"),"Offline rollback failed")
+    assert(not exists(".mcnet-update/previous") and not exists(".mcnet-update/active"))
+end
+local function twice()
+    for i=1,2 do
+        remount(1000000)
+        boot()
+        checkMail()
+    end
+end
+assert(#source["installer/install.lua"]<2048)
+for _,bad in ipairs({"installer/install.lua","installer/recover.lua","kernel/boot.lua","unavailable","checksum"}) do
+    local check=legacyDisk()
+    web(source,function(name,s)
+        if name==bad then return s:sub(1,math.floor(#s/2)) end
+        if bad=="unavailable" then return nil end
+        if bad=="checksum" and name=="installer/recover.lua" then return "!"..s:sub(2) end
+        return s
+    end)
+    local restarted,transcript=menu({"1"},{})
+    assert(not restarted and not exists(".mcnet-update/active") and not exists(".mcnet-update/previous"),transcript)
+    assert(transcript:find("Downloading standalone installer"))
+    assert(not transcript:find("Verified release installed"),transcript)
+    if bad=="checksum" then assert(transcript:find("Installer checksum failed"),transcript) end
+    if bad=="kernel/boot.lua" then assert(transcript:find("Wrong kit file"),transcript) end
+    if bad=="installer/recover.lua" then assert(transcript:find("Incomplete installer download"),transcript) end
+    check(true)
+    checkMail()
+    print("Legacy refused",bad)
+end
+local checkFull=seed("TEST",1000000,legacy)
+put("keep",string.rep("u",getFreeSpace("")-18000))
+web(source)
+local fullRestart,fullMessage=menu({"1"},{})
+assert(not fullRestart and fullMessage:find("more bytes") and not exists(".mcnet-update/active"),fullMessage)
+checkFull(true)
+checkMail()
+print("PASS full TEST disk safely refused",getFreeSpace(""))
+local priorTest=legacyDisk()
+local size
+local remove=fs.delete
+fs.delete=function(p)
+    if p==".mcnet-installer.lua" then size=getSize(p) end
+    remove(p)
+end
+web(rc2)
+local reboot,log=menu({"1"},{})
+fs.delete=remove
+print("RC2 on v0.10.0 menu",size,log)
+assert(not reboot and size==16384 and log:find("Downloaded 19567 bytes.",1,true))
+assert(log:find("477:",1,true) and log:find("476",1,true))
+priorTest(true)
+remount(1000000)
+local after=priorTest
+web(source)
+local restarted,report=menu({"1"},{})
+assert(restarted and report:find("Verified release installed") and not exists(".mcnet-installer.lua"),report)
+assert(exists(".mcnet-update/recover"))
+twice()
+after()
+local journal=diskRead(".mcnet-update/previous")
+local ignored,blocked=menu({"1"},{""})
+assert(not ignored and blocked:find("Check previous install") and diskRead(".mcnet-update/previous")==journal)
+after()
+
+local oldBoot=".mcnet-update/old/startup"
+local savedBoot=diskRead(oldBoot)
+local sizeBefore=getSize(oldBoot)
+put(oldBoot,"damaged fixture")
+http=nil
+local errorText,originalError=nil,printError
+printError=function(e) errorText=tostring(e) end
+assert(not os.run({},".mcnet-update/recover","rollback"))
+printError=originalError
+assert(errorText:find("Damaged backup startup"),errorText)
+assert(diskRead(".mcnet-update/previous")==journal and not exists(".mcnet-update/active"))
+put(oldBoot,savedBoot..(sizeBefore>#savedBoot and "\n" or ""))
+after()
+offline(".mcnet-update/recover")
+twice()
+after(true)
+print("PASS legacy TEST menu, two reboots and offline rollback")
+
+-- A PDA with the old journal has no retained installer. Simulate a new
+-- file transferred separately into the computer folder while stopped.
+local pda=seed("PDA",1000000,legacy)
+web(rc1)
+assert(menu({"1"},{}))
+assert(exists(".mcnet-update/previous") and not exists(".mcnet-installer.lua"))
+assert(not exists("recover.lua"))
+put("recover.lua",source["installer/recover.lua"])
+offline("recover.lua")
+pda(true)
+twice()
+web(source)
+assert(menu({"1"},{}))
+twice()
+pda()
+print("PASS original PDA offline recovery and legacy menu update")
+
+os.getComputerID=function() return 69 end
+newDisk(1000000)
+installer(source)()
+put(mail,valid)
+put(".mcnet/contacts.lua",'return {contacts={{name="Sam",address="PC-7"}}}')
+put(".mcnet/settings.lua","return {bootTarget='console',theme='amber',animations=false}")
+web(source)
+local initial=diskRead(".mcnet-update/previous")
+local cancel=menu({"2","2"},{"TWR-069","TERST","TERST","HOME","MCNet","y","ACCEPT","n"})
+assert(not cancel and initial==diskRead(".mcnet-update/previous") and not exists(".mcnet/device.lua"))
+local accepted,detail=proposal()
+assert(accepted,detail)
+local function checkTower()
+    local d=identity()
+    assert(d.type=="TOWER" and d.computerID==69 and d.systemName=="TERST" and d.friendlyName=="TERST")
+    assert(d.address=="TWR-069" and d.status=="ONLINE")
+    assert(dofile(".mcnet/install_state.lua").role=="TOWER" and exists("applications/roles/tower.lua"))
+    assert(dofile(".mcnet/contacts.lua").contacts[1].name=="Sam" and dofile(".mcnet/settings.lua").theme=="amber")
+    checkMail()
+end
+twice()
+checkTower()
+local stored=diskRead(".mcnet/device.lua")
+-- Explicit acceptance of the initial role install, followed by normal sync.
+web(source)
+assert(not menu({"1"},{"ACCEPT","y"}))
+assert(menu({"1"},{""}))
+twice()
+checkTower()
+offline(".mcnet-update/recover")
+twice()
+checkTower()
+assert(diskRead(".mcnet/device.lua")==stored)
+print("PASS TERST 69 configure, sync, two reboots and offline rollback")
+os.getComputerID=function() return 47 end
+
+end
 seed("PDA",1000000,rc1)
 put(mail,"")
 local progress
@@ -139,7 +367,7 @@ verify(true)
 remount(1000000)
 removeFile(".mcnet-installer.lua") -- Legacy console removes its download after failure.
 ok,err=pcall(installer(source))
-print("RC2 capacity",ok,err)
+print("Current release capacity",ok,err)
 assert(ok,err)
 assert(exists(".mcnet-update/undo/services/communications/core_server.lua"))
 local extra=diskRead("fixture-data")
@@ -206,19 +434,22 @@ for _,role in ipairs({"TEST","PDA","COMPUTER","ARCHIVE","UNKNOWN","SERVER","STAT
     boot()
     assert(dofile(mail).inbox[1].text=="saved mail")
 end
--- A failed RC1 PDA can retain its previous transaction. Restore that
--- version before applying RC2 so the original rollback remains available.
+-- Repeat offline rollback on a failed RC1 PDA with a zero-byte store.
 local prior=seed("PDA",1000000,legacy)
 put(mail,"")
 installer(rc1)()
-local update=installer(source)
 assert(exists(".mcnet-update/previous"))
-update(nil,"rollback")
+put("recover.lua",source["installer/recover.lua"])
+http=nil
+assert(os.run({},"recover.lua","rollback"))
 prior(true)
-update()
+assert(getSize(mail)==0)
+installer(source)()
+boot()
 boot()
 assert(getSize(mail)==0)
-update(nil,"rollback")
+http=nil
+assert(os.run({},".mcnet-update/recover","rollback"))
 prior(true)
 local check=seed("ARCHIVE",1000000,rc1)
 installer(source)()

@@ -8,11 +8,13 @@ local function add(n)
 end
 add("mcnet-manifest.lua")
 for _,f in ipairs(manifest.files) do add(f.source) end
-local boot=assert(loadstring("local revision='test' local expected="..textutils.serialize(hashes).."\n"..source["installer/install.lua"]))
+local boot=assert(loadstring("local revision='test' local expected="..textutils.serialize(hashes).."\n"..source["installer/recover.lua"]))
 local decode=function(s) return assert(loadstring("return "..s))() end
 textutils.unserialize=decode
 -- Programme sources live on the external kit only.
 local installerSource=source["installer/install.lua"]
+local recoverySource=source["installer/recover.lua"]
+local enginePin=installerSource:match('local pin="(%x+)"')
 for n in pairs(source) do source[n]=nil end
 mockDisk.startup="old"
 mockDisk[".mcnet/messages.lua"]="untouched"
@@ -21,7 +23,7 @@ mockDisk[".mcnet/messages.lua"]="untouched"
 local env={}
 for k,v in pairs(_G) do env[k]=v end
 env._G=env
-local pin="a474efdfad60de79507918b2c86d3234db542aee"
+local pin=recoverySource:match('or "(%x+)"')
 local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
 -- Both 1.75 text readers join lines without the final line terminator.
 local function readAll(s) return (s:gsub("\r\n","\n"):gsub("\n$","")) end
@@ -36,6 +38,9 @@ fs.open=function(p,mode)
     return f
 end
 env.http={get=function(url)
+    if url=="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..enginePin.."/installer/recover.lua" then
+        return {readAll=function() return readAll(recoverySource) end,close=function() end}
+    end
     assert(url:sub(1,#base)==base,url)
     local data=assert(mockDisk["kit/"..url:sub(#base+1)],url)
     return {readAll=function() return readAll(data) end,close=function() end}
@@ -46,7 +51,7 @@ local index="kit/mcnet-manifest.lua"
 local originalIndex=mockDisk[index]
 mockDisk[index]="X"..originalIndex:sub(2)
 local ok,err=pcall(online)
-assert(not ok and err:find("Wrong kit file mcnet-manifest.lua",1,true) and mockDisk.startup=="old")
+assert(not ok and err:find("Wrong kit file mcnet-manifest.lua",1,true) and mockDisk.startup=="old",tostring(err))
 mockDisk[index]=originalIndex
 online()
 assert(dofile(".mcnet/install_state.lua").revision==pin)

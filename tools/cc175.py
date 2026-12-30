@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix='mcnet-175-') as folder:
     script.write_text('\n'.join([
         'local log=print; bit={}; _VERSION="Lua 5.1"',
         bundle('source'), bundle('legacy', 'b1e209a'), bundle('rc1', 'c313bca'),
+        bundle('rc2', 'adc49e7'),
         Path('tools/craft.lua').read_text(), 'print=log; printError=log',
         *bios[:132], *bios[500:546],  # CraftOS loadfile, dofile and os.run
         'fs.getName=function(p) return p:match("[^/]+$") end',
