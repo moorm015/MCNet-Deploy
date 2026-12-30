@@ -46,7 +46,7 @@ while true do
     -- Keep its environment and protected call, retaining the original error.
     local kernel, reason = loadfile(BOOT_PATH, getfenv())
     local completed = false
-    if kernel then completed, reason = pcall(kernel) end
+    if kernel then completed, reason = pcall(kernel, appendLog) end
     failures = failures + 1
 
     if completed then

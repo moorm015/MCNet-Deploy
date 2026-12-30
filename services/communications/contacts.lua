@@ -33,31 +33,23 @@ local function normalise(value)
     return result
 end
 
-local function save(store, path)
-    local directory = fs.getDir(path)
-    if directory ~= "" and not fs.exists(directory) then fs.makeDir(directory) end
-    local temporary = path .. ".tmp"
-    if fs.exists(temporary) then fs.delete(temporary) end
-    local file = fs.open(temporary, "w")
-    if not file then return false, "Could not write contacts" end
-    file.write("return ")
-    file.write(textutils.serialize(store))
-    file.write("\n")
-    file.close()
-    if fs.exists(path) then fs.delete(path) end
-    fs.move(temporary, path)
-    return true
+local storage=dofile("services/system/store.lua")
+local function valid(data)
+    local list=data.contacts or data
+    if type(list)~="table" then return false end
+    local count=0
+    for i,item in pairs(list) do
+        if type(i)~="number" or type(item)~="table" or not item.name or not item.address then return false end
+        count=count+1
+    end
+    return count==#list and #normalise(data).contacts==count
 end
 
 function module.new(path)
     path = path or PATH
-    local loaded = {}
-    if fs.exists(path) then
-        local ok, value = pcall(dofile, path)
-        if ok then loaded = value end
-    end
+    local loaded,warning,blocked=storage.open(path,valid)
     local store = normalise(loaded)
-    local contacts = {}
+    local contacts = {storageWarning=warning}
 
     function contacts.getAll()
         local result = {}
@@ -77,6 +69,7 @@ function module.new(path)
     end
 
     function contacts.add(name, address)
+        if blocked then return false,warning end
         name = tostring(name or "")
         address = cleanAddress(address)
         if name == "" then return false, "Contact name is required" end
@@ -85,21 +78,22 @@ function module.new(path)
         for _, item in ipairs(store.contacts) do
             if item.address == address then
                 item.name = name
-                return save(store, path)
+                return storage.save(path,store)
             end
         end
 
         if #store.contacts >= MAX_CONTACTS then return false, "Contact book is full" end
         store.contacts[#store.contacts + 1] = { name = name, address = address }
-        return save(store, path)
+        return storage.save(path,store)
     end
 
     function contacts.remove(address)
+        if blocked then return false,warning end
         address = cleanAddress(address)
         for index, item in ipairs(store.contacts) do
             if item.address == address then
                 table.remove(store.contacts, index)
-                return save(store, path)
+                return storage.save(path,store)
             end
         end
         return false, "Contact was not found"

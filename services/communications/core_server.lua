@@ -42,8 +42,19 @@ local function normaliseStore(value)
 end
 
 local storage=dofile("services/system/store.lua")
-local function loadStore(path)
-    return normaliseStore(storage.load(path))
+local function validStore(data)
+    if next(data) and not (data.devices or data.towers or data.mailbox or data.events or data.stats) then return false end
+    for _,key in ipairs({"devices","towers","mailbox","events","stats"}) do
+        if data[key]~=nil then
+            if type(data[key])~="table" then return false end
+            for _,record in pairs(data[key]) do
+                if type(record)~=(key=="stats" and "number" or "table") then return false end
+                if key=="mailbox" and (type(record.id)~="string" or type(record.to)~="string"
+                    or type(record.attempts or 0)~="number") then return false end
+            end
+        end
+    end
+    return true
 end
 
 local function saveStore(store,path)
@@ -59,7 +70,9 @@ function module.new(network, initialDevice, config, path)
     local device = deepCopy(initialDevice or {})
     local settings = config or {}
     local storePath = path or STORE_PATH
-    local store = loadStore(storePath)
+    local data,warning,blocked=storage.open(storePath,validStore)
+    local store=normaliseStore(data)
+    server.storageWarning=warning
     local running = false
     local deliveryPackets = {}
     local lastSave = os.clock()
@@ -117,6 +130,7 @@ function module.new(network, initialDevice, config, path)
     end
 
     local function save(force)
+        if blocked then return false,warning end
         if force or (dirty and now()-lastSave>=20) then
             lastSave=now()
             local ok, saved=pcall(saveStore,store,storePath)
@@ -405,6 +419,7 @@ function module.new(network, initialDevice, config, path)
     end)
 
     network.on("MAILBOX", function(packet)
+        if blocked then return false,warning end
         if packet.type == "SUBMIT" then return storeMessage(packet)
         elseif packet.type == "DELIVERED" then return confirmDelivery(packet)
         elseif packet.type == "STATUS_REQUEST" then reportMailboxStatus(packet) end
@@ -672,6 +687,7 @@ function module.new(network, initialDevice, config, path)
     -- Only records described by the token are pruned. Pending, sending and
     -- failed mailbox records are never removed here.
     function server.commitArchive(token, archiveMetadata)
+        if blocked then return false,warning end
         if type(token) ~= "table" then
             return false, "Archive token is invalid"
         end

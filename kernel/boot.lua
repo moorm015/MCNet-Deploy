@@ -1,5 +1,5 @@
 -- MCNet root boot kernel
--- Version 0.11.0-rc2-dev
+-- Version 0.11.0-rc2
 -- Modular-installation ready.
 --
 -- Shared MCNet services are loaded on every configured device. Role-specific
@@ -12,7 +12,7 @@
 -- This kernel never deletes them. A future role-package change may remove old
 -- role CODE while retaining its saved configuration for later reuse.
 
-local VERSION = "0.11.0-rc2-dev"
+local VERSION = "0.11.0-rc2"
 local PROTOCOL = 1
 
 
@@ -505,6 +505,17 @@ local messaging =
         }
     )
 
+local logWarning=...
+for _,service in ipairs({contacts,messaging,coreServer}) do
+    if service.storageWarning then
+        local warning=service.storageWarning
+        if type(logWarning)=="function" then pcall(logWarning,warning) end
+        ui.clear()
+        print("MCNet storage warning")
+        print(warning)
+        sleep(5)
+    end
+end
 loading.step("Mailbox messaging created")
 
 local idleManager = nil

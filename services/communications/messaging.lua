@@ -31,8 +31,26 @@ local function normaliseStore(value)
 end
 
 local storage=dofile("services/system/store.lua")
-local function loadStore(path)
-    return normaliseStore(storage.load(path))
+local function validStore(data)
+    if next(data) and data.inbox==nil and data.outbox==nil then return false end
+    for _,name in ipairs({"inbox","outbox","seen"}) do
+        local list=data[name]
+        if list~=nil then
+            if type(list)~="table" then return false end
+            local count=0
+            for index,item in pairs(list) do
+                if type(index)~="number" or index<1 or index%1~=0 then return false end
+                if name=="seen" then
+                    if type(item)~="string" then return false end
+                elseif type(item)~="table" or type(item.id)~="string" or item.id=="" then
+                    return false
+                end
+                count=count+1
+            end
+            if count~=#list then return false end
+        end
+    end
+    return true
 end
 
 local function trim(list)
@@ -51,7 +69,9 @@ function module.new(network, initialDevice, options)
     local coreConfig = options.coreConfig or {}
     local coreAddress = string.upper(tostring(coreConfig.coreAddress or "SRV-001"))
     local storePath = options.path or PATH
-    local store = loadStore(storePath)
+    local data,warning,blocked=storage.open(storePath,validStore)
+    local store=normaliseStore(data)
+    messaging.storageWarning=warning
     local packetMap = {}
 
     local function findInbox(messageId)
@@ -117,6 +137,7 @@ function module.new(network, initialDevice, options)
     end
 
     local function storeIncoming(packet, mailboxDelivery)
+        if blocked then return false,warning end
         if type(packet.payload) ~= "table" then return false end
         local messageId = tostring(packet.payload.messageId or packet.id)
         if mailboxDelivery and packet.source~=coreAddress then return false end
@@ -247,6 +268,7 @@ function module.new(network, initialDevice, options)
     function messaging.setDevice(newDevice) device = copyTable(newDevice or device) end
 
     function messaging.send(destination, text)
+        if blocked then return false,warning end
         destination = string.upper(tostring(destination or ""))
         text = tostring(text or "")
         if destination == "" or destination == "UNKNOWN" then return false, "Destination is invalid" end

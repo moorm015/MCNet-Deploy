@@ -63,49 +63,108 @@ function store.parse(s)
 end
 local function read(path)
     local file=assert(fs.open(path,"r"),"Cannot read "..path)
-    local s=file.readAll()
+    local ok,s=pcall(file.readAll)
     file.close()
+    assert(ok and type(s)=="string","Cannot read "..path)
     return s
 end
 function store.read(path) return store.parse(read(path)) end
-function store.load(path)
-    if not fs.exists(path) and fs.exists(path..".prev") then fs.move(path..".prev",path) end
-    if fs.exists(path) then return store.read(path) end
-    local tmp=path..".tmp"
-    if fs.exists(tmp) then
-        -- RC1 left complete first writes here on CraftOS 1.7. Only
-        -- recover a complete data table when neither committed copy exists.
-        local ok,data=pcall(store.read,tmp)
-        assert(ok,"Inspect interrupted write "..tmp)
-        fs.move(tmp,path)
-        return data
+
+-- A leftover may be the only copy of a previous transaction. Never
+-- truncate it when opening a new temporary file or rotating a backup.
+local function preserve(path)
+    if not fs.exists(path) then return end
+    local dest=path..".recovery"
+    local n=0
+    while fs.exists(dest) do
+        n=n+1
+        dest=path..".recovery."..n
     end
+    fs.move(path,dest)
+    return dest
+end
+
+local function recover(path,validate)
+    local empty=false
+    local problems={}
+    for _,suffix in ipairs({"",".prev",".tmp"}) do
+        local name=path..suffix
+        if fs.exists(name) then
+            local ok,value=pcall(function()
+                local size=fs.getSize(name)
+                local s=read(name)
+                if size==0 and s=="" then return nil end
+                -- readAll joins lines and omits the last terminator. For
+                -- imported CRLF files verify the raw bytes before accepting
+                -- a larger discrepancy, even if a short prefix parses.
+                assert(#s>0,"incomplete read")
+                if size~=#s and size~=#s+1 then
+                    local raw=assert(fs.open(name,"rb"),"incomplete read")
+                    local ok,full=pcall(function()
+                        local bytes={}
+                        for i=1,size do bytes[i]=string.char(assert(raw.read())) end
+                        return (table.concat(bytes):gsub("\r\n","\n"):gsub("\n$",""))
+                    end)
+                    raw.close()
+                    assert(ok and full==s,"incomplete read")
+                end
+                local data=store.parse(s)
+                if validate then assert(validate(data),"invalid records") end
+                return data
+            end)
+            if ok and value then
+                if suffix=="" then return value end
+                local backup=preserve(path)
+                fs.move(name,path)
+                return value,"Recovered "..name..(backup and " (original: "..backup..")" or "")
+            end
+            if not ok then problems[#problems+1]=name.." "..tostring(value)
+            elseif suffix=="" then empty=true end
+        end
+    end
+    assert(#problems==0,table.concat(problems," / "))
+    if empty then return {},"Empty file: "..path end
     return {}
 end
+
+function store.load(path) return recover(path) end
+
+-- Boot services can run without writing or acknowledging unavailable data.
+function store.open(path,validate)
+    local ok,data,notice=pcall(recover,path,validate)
+    if ok then return data,notice,false end
+    return {},"Writes disabled. Back up and repair "..path.." then reboot. "..tostring(data),true
+end
+
 function store.save(path,data)
     local tmp,old=path..".tmp",path..".prev"
+    local rotated=false
     local ok,err=pcall(function()
         local dir=fs.getDir(path)
         if dir~="" and not fs.exists(dir) then fs.makeDir(dir) end
-        -- CC 1.75 readAll strips the final line terminator. End at
-        -- the closing brace so verification still requires exact equality.
         local s="return "..textutils.serialize(data)
+        preserve(tmp)
         local f=assert(fs.open(tmp,"w"),"Cannot write "..tmp)
         local written,why=pcall(f.write,s)
         f.close()
         assert(written,why)
         assert(read(tmp)==s,"Incomplete write")
         if fs.exists(path) then
-            if fs.exists(old) then fs.delete(old) end
-            fs.move(path,old)
+            if fs.getSize(path)==0 then
+                preserve(path)
+            else
+                preserve(old)
+                fs.move(path,old)
+                rotated=true
+            end
         end
         fs.move(tmp,path)
     end)
     if not ok then
-        if not fs.exists(path) and fs.exists(old) then fs.move(old,path) end
+        if rotated and not fs.exists(path) then pcall(fs.move,old,path) end
         return false,tostring(err)
     end
-    if fs.exists(old) then pcall(fs.delete,old) end
+    if rotated then pcall(fs.delete,old) end
     return true
 end
 return store
