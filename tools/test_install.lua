@@ -12,9 +12,28 @@ local boot=assert(loadstring("local revision='test' local expected="..textutils.
 local decode=function(s) return assert(loadstring("return "..s))() end
 textutils.unserialize=decode
 -- Programme sources live on the external kit only.
+local installerSource=source["installer/install.lua"]
 for n in pairs(source) do source[n]=nil end
 mockDisk.startup="old"
 mockDisk[".mcnet/messages.lua"]="untouched"
+-- Legacy os.run(getfenv(), path) can set _G's __index to itself.
+-- Exercise the unprefixed download separately from the generated kit.
+local env={}
+for k,v in pairs(_G) do env[k]=v end
+env._G=env
+local pin="8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
+local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
+env.http={get=function(url)
+    assert(url:sub(1,#base)==base,url)
+    local data=assert(mockDisk["kit/"..url:sub(#base+1)],url)
+    return {readAll=function() return data end,close=function() end}
+end}
+setmetatable(env,{__index=env})
+local online=setfenv(assert(loadstring(installerSource,"@.mcnet-installer.lua")),env)
+online()
+assert(dofile(".mcnet/install_state.lua").revision==pin)
+online(nil,"rollback")
+assert(mockDisk.startup=="old" and mockDisk[".mcnet/messages.lua"]=="untouched")
 local bad="kit/kernel/boot.lua"
 local original=mockDisk[bad]
 mockDisk[bad]="damaged"

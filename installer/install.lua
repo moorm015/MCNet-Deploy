@@ -1,6 +1,9 @@
--- RC1 online release pin. Generated offline kits supply their own index.
-local revision=revision or "8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
-local expected=expected or {
+local root, command, proposed = ...
+local online = root==nil
+-- Only generated kits prepend these locals. On CraftOS 1.7 the legacy
+-- console can leave _G indexing itself, so never probe them online.
+local revision=not online and revision or "8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
+local expected=not online and expected or {
     ["mcnet-manifest.lua"]=1776857180,
     ["startup.lua"]=977032573,
     ["kernel/boot.lua"]=2938623817,
@@ -72,8 +75,6 @@ local expected=expected or {
     ["tests/system/display_config_test.lua"]=1408041147,
     ["tests/ui/layout_test.lua"]=2551083385,
 }
-local root, command, proposed = ...
-local online = root==nil
 local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..revision.."/"
 local DEVICE_CONFIG = ".mcnet/device.lua"
 local state = ".mcnet/install_state.lua"
