@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en-GB"><meta charset="utf-8">
+<title>MC-Net | Installation and commissioning | RC1</title>
+<style>
+@page{size:A4;margin:15mm}
+*{box-sizing:border-box}body{margin:0;background:#e3ebe8;color:#172c2a;font:10.8pt/1.4 "Segoe UI",Arial,sans-serif}
+section{background:white;margin:20px auto;max-width:210mm;padding:15mm;break-after:page}
+section:last-child{break-after:auto}header,footer{display:flex;justify-content:space-between;letter-spacing:.08em;font-size:9pt;font-weight:bold;color:#156347}
+header{border-top:5px solid #14654b;padding-top:9px}footer{border-top:1px solid #85ac9d;padding-top:7px;margin-top:20px}
+h1{font-size:23pt;line-height:1.12;margin:17px 0;color:#123b30}h2{font-size:13pt;color:#135d48;margin:14px 0 5px}
+p,ol,ul{margin:6px 0 10px}ol,ul{padding-left:21px}li{margin:4px 0}table{border-collapse:collapse;width:100%;font-size:10pt}
+td,th{border-bottom:1px solid #bdcfc9;text-align:left;padding:5px;vertical-align:top}th{color:#14583f;background:#e6f4ed}
+code,pre{font:10pt/1.4 Consolas,monospace}pre,aside{border-left:4px solid #267252;background:#edf6f1;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+aside{border-color:#a4550b;background:#fff4df}small{font-size:9pt}tr,pre,aside{break-inside:avoid}
+@media print{body{background:white}section{margin:0;padding:0;max-width:none}*{print-color-adjust:exact}}
+</style>
+<body>
+<section>
+<header>MC-NET &nbsp; / &nbsp; OPERATIONS <span>RC1 &nbsp; 01 / 06</span></header>
+<h1>Installation &amp; commissioning</h1>
+<p><b>Max and Dad &nbsp; / &nbsp; Quick reference</b><br>Minecraft 1.7.10 &middot; FTB Infinity Evolved &middot; ComputerCraft 1.75 &middot; CraftOS 1.7</p>
+<aside><b>Isolated test candidate 0.11.0-rc1</b> &nbsp; Code ac75c7b &middot; Protocol 1<br>Use only after Max approves the exact clone and recovery plan. No physical release provider is installed. Keep rolling stock and plant isolated. Never attach an unverified bundled output to a live cable.</aside>
+<h2>Start here</h2>
+<ol><li>Confirm the clone, backup and kit revision with Max. Record the existing computer ID, address, role, channel, core and free space.</li>
+<li>On the approved spare, install the trusted kit using page 2. Reboot. Press <b>R</b> during the 1.5-second recovery prompt for the CraftOS shell.</li>
+<li>Open <b>Commissioning checks</b>. Use arrows and Enter, a mouse or a monitor touch. Q or Backspace returns where Back is available. Choose Refresh to resample.</li>
+<li>Check the role and peripherals, then open <b>Diagnostics and tests</b>. A modem pass only confirms local readiness. Prove a return path with a message.</li>
+<li>Before changing role, accept the successful install on page 2. Retain the external backup.</li></ol>
+<h2>What can I try?</h2>
+<table><tr><th>Area</th><th>Candidate behaviour</th></tr>
+<tr><td>Communications</td><td>Route discovery, directory, PDA mail, local contacts, core archive controls and monitor dashboards.</td></tr>
+<tr><td>Passenger information</td><td>Static maps, station signs and TEST schedules. Due times use Minecraft minutes.</td></tr>
+<tr><td>Station</td><td>Detector observation and HOLD only. Emergency clearance cannot resume a previous release.</td></tr>
+<tr><td>TEST</td><td>Simulated section locks, VIP dispatch, power, freight and access. No physical devices controlled by these tests.</td></tr></table>
+<h2>If something looks wrong</h2>
+<p>Stop the trial. Record the screen, address, version and last action. Keep the kit and <code>.mcnet/</code> directory intact. Follow page 6. Do not run a legacy updater pointing at main.</p>
+<footer>30 DEC 2026 <span>LOCAL TEST &middot; NO WORLD VALIDATION</span></footer>
+</section>
+<section>
+<header>MC-NET &nbsp; / &nbsp; INSTALLATION <span>02 / 06</span></header>
+<h1>Install one pinned release</h1>
+<p>These commands were exercised through host Lua simulations. The Minecraft shell, HTTP transport and media capacity still need a clone test.</p>
+<h2>Prepare off-world</h2>
+<p>Use the existing <code>MCNet-Recovery&#92;kit-ac75c7b</code> in Max's user folder. To reproduce it from the repository in PowerShell, choose a new empty destination name.</p>
+<pre>python -B tools/kit.py ac75c7bd079dec1dc82d9b0b950b356bc862056a "$env:USERPROFILE&#92;MCNet-Recovery&#92;rebuild-rc1"</pre>
+<p>Keep the generated <code>bootstrap</code> and indexed files together. The bootstrap is trusted executable code. Verify its SHA-256 against the handover before transfer. File checks detect corruption, not malicious replacement of the kit.</p>
+<h2>Make the kit available</h2>
+<p>After approval, supply the folder as <code>/kit</code> on isolated storage with sufficient capacity. Allow space for the kit, existing files, the complete staged selection and new data. TEST programmes alone occupy about 464 kB. Do not assume a floppy holds the kit.</p>
+<p>Where space is tight, an approved isolated HTTP mirror can hold the same kit tree. Place only the trusted bootstrap and a <code>source.url</code> file in <code>/kit</code>. The file contains the exact mirror directory URL ending in a slash. Missing files download from that directory and must match the pinned index. No mirror has been started. Stop if HTTP or the address is blocked.</p>
+<h2>At the CraftOS root</h2>
+<pre>cd /
+kit/bootstrap kit
+reboot</pre>
+<p>Check <b>System information</b> and <b>Commissioning checks</b>. If satisfied, reboot into R recovery, then run the following to release the previous programme backup. This ends one-step rollback.</p>
+<pre>kit/bootstrap kit accept
+reboot</pre>
+<p>For a role change use <b>Configure this device</b>. Check the address and proposed role before saving. Enter <code>kit</code> at the directory prompt. The proposed identity and role files activate together. Verify and accept again. A normal update uses <b>Install or update MCNet</b> and the same directory.</p>
+<aside>Keep the trusted kit accessible for rollback. The generated bootstrap is the entry point. The source installer alone does not have a release index.</aside>
+<footer>INSTALL &middot; CHECK &middot; ACCEPT <span>KEEP THE EXTERNAL BACKUP</span></footer>
+</section>
+<section>
+<header>MC-NET &nbsp; / &nbsp; DEVICE REGISTER <span>03 / 06</span></header>
+<h1>Commission each role</h1>
+<p>Suggested prefixes help identification. Existing working addresses take precedence. Keep a register of computer ID, address, owner, region, role, modem and location. Do not reuse an address.</p>
+<table><tr><th>Role / prefix</th><th>Checks after installation</th></tr>
+<tr><td>TOWER / TWR</td><td>Attach the intended wireless modem. Check neighbours from both ends. Verify registered endpoints and known routes. Watch duplicates, retries and peak queue.</td></tr>
+<tr><td>SERVER / SRV</td><td>Match the configured core address, normally SRV-001. Confirm a tower link, directory ages, mailbox space and archive drive. Use only one active core in the test network.</td></tr>
+<tr><td>PDA / PDA</td><td>Set core under Console settings, then reboot. Add a contact. Test online, offline and reconnect delivery. Check inactivity shutdown before leaving it unattended.</td></tr>
+<tr><td>DISPLAY / DSP</td><td>Attach monitors, launch the application and choose Configure screens. Match each dashboard, text scale, station and platform. Q returns from the wall. S shuts down.</td></tr>
+<tr><td>STATION / STN</td><td>Disconnect actuators. Inspect station and I/O settings. Confirm the passenger map ID and watch individual detectors. See page 5.</td></tr>
+<tr><td>ARCHIVE / ARC-RDR</td><td>Use a bottom drive with a known copy. Compare archive ID, dates, counts and sample messages. Eject through the application.</td></tr>
+<tr><td>TEST / TST</td><td>Open Diagnostics and tests on a disposable device. Local tests use mock inputs and may create test files. Select Block, Infrastructure, Local interlocking, Dispatch and VIP, or Power freight access.</td></tr>
+<tr><td>UNKNOWN / MCN</td><td>Fresh install. Configure identity and choose a role. Set Boot target to Device application only once the role works.</td></tr></table>
+<h2>General endpoints</h2>
+<p>COMPUTER / PC, TRAIN / TRN, POWER / PWR, STORAGE / STR, SECURITY / SEC, BUILDING / BLD, COMMAND / CMD, OBSERVATORY / OBS, FACTORY / FAC and VILLAGE / VIL use the generic status application. These roles do not start machinery.</p>
+<p>TRACK and JUNCTION are not installable roles. Do not allocate devices for them yet.</p>
+<footer>COMMISSIONING CHECKS <span>RECORD THE ACTUAL MODEM AND ID</span></footer>
+</section>
+<section>
+<header>MC-NET &nbsp; / &nbsp; COMMUNICATIONS <span>04 / 06</span></header>
+<h1>Prove a route and a reply</h1>
+<pre>Illustrative two-wide test mesh &middot; links must be observed
+  PDA A --- T1 ----- T2 ----- T3 --- PDA B
+             |        |        |
+            T4 ----- T5 ----- T6 --- server
+                      |
+                   display</pre>
+<p>Default radio channel 4242. Each endpoint uses one selected tower. A preferred tower wins while visible. Otherwise a challenger must improve the current distance by more than 10%. A configured preference can override the nearest tower.</p>
+<h2>Align the isolated network</h2>
+<p>Saved timing settings can override the candidate defaults. In <b>Commissioning checks</b> compare beacon, advertisement and heartbeat values. Use <b>Apply RC timings</b> only on the agreed test group. Confirm and reboot. The same menu offers <b>Restore saved timings</b>. The profile leaves addresses, core and channel alone.</p>
+<table><tr><th>RC defaults</th><th>Elapsed seconds</th></tr>
+<tr><td>Beacon / registration / periodic advert</td><td>10 / 15 / 90</td></tr>
+<tr><td>Candidate / neighbour / endpoint / topology expiry</td><td>35 / 35 / 50 / 240</td></tr>
+<tr><td>Core heartbeat / online timeout / directory check</td><td>30 / 110 / 60</td></tr></table>
+<h2>Message acceptance test</h2>
+<ol><li>Send a uniquely named message between PDAs. Check the inbox and return status. <b>SUBMITTED</b> acknowledges transport. <b>STORED</b> means the core accepted the message. <b>DELIVERED</b> is recipient confirmation, not proof it was read.</li>
+<li>Power off B. Send a second message. Wait for STORED. Restart B. Verify one copy and final status on A. Test an inventory PDA separately.</li>
+<li>Isolate one test tower. Confirm a working alternate route. Isolate both paths and check retries or failure. Restore connectivity and send again. Do not use a railway release as the test packet.</li></ol>
+<p>Directory data can be cached. Check the server's device list and ages. A disconnected tower may outlive the last radio reception in the core directory. The test network is unauthenticated.</p>
+<footer>NETWORK CONSOLE <span>RECORD BOTH ENDPOINTS</span></footer>
+</section>
+<section>
+<header>MC-NET &nbsp; / &nbsp; RAILWAY AND PLANT <span>05 / 06</span></header>
+<h1>Observe before connecting</h1>
+<aside>H1 remains held in RC1. No verified physical wiring schedule is available. Do not copy the historical colour examples onto an operational cable. The station service writes zero to the full configured output bundle, including at startup.</aside>
+<h2>Physical model &middot; schematic only</h2>
+<pre>                 Spa
+                  |
+    Base -------- J1
+     |            |
+    Bee           J2 --- Half Wall --- J3 --- Eastern
+     |            |                    |         |
+    Atoll ------ Labs              Depot ?     HS end ?
+       Circle A travels J1 to J2 to Labs to Atoll
+       Circle B runs in reverse. Waypoints omitted.</pre>
+<p>J1 to J2 spans 201 horizontal blocks in the model. Seven proposed sections would average 28.7 blocks. Survey grades, train lengths, braking behaviour, paired boundaries and junction approaches before committing positions. Depot and high-speed arrangements are provisional.</p>
+<h2>Station bench</h2>
+<p>Confirm the STN address, physical station and passenger map ID independently. Record the actual side and colour mask for each detector. The commissioning screen shows configured masks only. Keep inputs and outputs separate for the first trial.</p>
+<p>With all actuators isolated, observe D1 approach, D2 berth, D1 rear clearance and the expected BERTHED state. Unexpected D3 must fault. Use emergency hold and physically inspect the complete road before resynchronising. Quiet detectors alone do not prove an empty road.</p>
+<p>The TEST dispatcher uses elapsed seconds for dwell and estimated remaining travel. Changing the 24-hour game clock cannot clear a section. Public boards still show a repeating TEST timetable. Private, express and proposed extensions need separate validation.</p>
+<h2>Power, stock and access</h2>
+<p>Use the TEST simulation only. The example starts charging at 10% and stops at 97%. Confirmed requires matching feedback. RF/t needs measured tick counts. The proposed 1 trillion RF bank is unverified. Establish real meters, fuel units, conversion recipes and isolation controls before wiring anything.</p>
+<p>No door control or train shutdown switch is installed. Simulation checks do not authenticate a player. A steam locomotive may continue without electric track power.</p>
+<footer>HOLD &middot; INSPECT &middot; RECONCILE <span>NO AUTOMATIC MOVEMENTS</span></footer>
+</section>
+<section>
+<header>MC-NET &nbsp; / &nbsp; RECOVERY <span>06 / 06</span></header>
+<h1>Recover a test computer</h1>
+<p>Keep rail and plant equipment isolated. Press R at the startup prompt. A missing kernel, interrupted activation or three kernel exits also return to the shell. If startup is missing, use the shell directly.</p>
+<pre>cd /
+kit/bootstrap kit rollback
+reboot</pre>
+<p>Use rollback before acceptance, or after an interrupted activation with an active journal. The restore reverses the programme replacement and any role identity staged with it. It does not undo message traffic, later configuration changes or the world. A fresh install can roll back to an empty shell.</p>
+<table><tr><th>Symptom</th><th>Action</th></tr>
+<tr><td>Check previous install</td><td>Inspect the running release first. Choose accept only when satisfied. Otherwise roll back. Never discard the recovery directory manually.</td></tr>
+<tr><td>Kit verification failed</td><td>Check source files, line endings, kit revision, free space and mirror URL. Retry the same verified kit. Do not mix releases.</td></tr>
+<tr><td>Repeated restart</td><td>Inspect .mcnet/supervisor.log and .old. Record the on-screen error. Preserve the whole device folder before further repair.</td></tr>
+<tr><td>No tower or core</td><td>Check selected modem, channel, loaded chunks, weather, preferred tower, route and exact server address. Check clocks and profile consistency.</td></tr>
+<tr><td>Mail unavailable</td><td>Check storage, .prev and .tmp files. Retain originals. If full, inspect the archive preview and use a verified blank test disk. Stop on a verification error.</td></tr>
+<tr><td>Unexpected detector</td><td>Maintain HOLD. Check the physical road, wiring and other controllers sharing a bundle. Do not clear occupancy by advancing time.</td></tr></table>
+<h2>Trial sign-off</h2>
+<p>Clone name and backup date ___________________________________</p>
+<p>Device IDs and kit revision _____________________________________</p>
+<p>Two-way mail / failover / rollback _________________________________</p>
+<p>Exceptions and operator _______________________________________</p>
+<p>Requires Max's separate approval before any publication or live use.</p>
+<footer>MC-NET &nbsp; / &nbsp; MAX AND DAD <span>END OF GUIDE</span></footer>
+</section></body></html>
