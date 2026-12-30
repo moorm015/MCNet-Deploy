@@ -56,7 +56,11 @@ for _, handler in ipairs(deliveryHandlers) do
 end
 
 local outbox = messaging.getOutbox()
-check("delivery updates status", outbox[1].status == "DELIVERED")
+check("transport only confirms submission", outbox[1].status == "SUBMITTED")
+handlers.MAILBOX({source="SRV-001",type="RECEIPT",payload={messageId=messageId,state="STORED"}})
+check("stored at core", messaging.getOutbox()[1].status == "STORED")
+handlers.MAILBOX({source="SRV-001",type="STATUS",payload={messageId=messageId,state="DELIVERED"}})
+check("recipient confirmed", messaging.getOutbox()[1].status == "DELIVERED")
 
 handlers.MESSAGING({
     id = "REMOTE-PACKET",

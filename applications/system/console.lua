@@ -14,7 +14,7 @@ function application.run(context)
     local coreConfig = context.coreConfig
     local VERSION = context.version
     local PROTOCOL = context.protocol
-    local INSTALLER_LOCAL = ".mcnet-installer.lua"
+
 
     local function getDevice()
         return deviceModule.load(nil, VERSION, PROTOCOL)
@@ -57,102 +57,14 @@ function application.run(context)
     end
 
     local function runInstaller(title)
-        ui.drawHeader(
-            title or "Install or update MCNet",
-            getDevice(),
-            VERSION
-        )
-        print("")
-        print("Downloading standalone installer...")
-
-        if not http or not http.get then
-            print("")
-            print("HTTP is disabled or unavailable.")
-            return false, "HTTP is disabled or unavailable"
-        end
-
-        local response, reason =
-            http.get(context.installerUrl)
-
-        if not response then
-            print("")
-            print("Download failed:")
-            print(tostring(reason))
-            return false, tostring(reason)
-        end
-
-        local contents = response.readAll()
-        response.close()
-
-        if not contents or #contents == 0 then
-            print("")
-            print("Installer download was empty.")
-            return false, "Installer download was empty"
-        end
-
-        if fs.exists(INSTALLER_LOCAL) then
-            fs.delete(INSTALLER_LOCAL)
-        end
-
-        local file =
-            fs.open(
-                INSTALLER_LOCAL,
-                "w"
-            )
-
-        if not file then
-            print("")
-            print("Could not write installer file.")
-            return false, "Could not write installer file"
-        end
-
-        local written, writeReason =
-            pcall(
-                function()
-                    file.write(contents)
-                end
-            )
-
-        file.close()
-
-        if not written then
-            if fs.exists(INSTALLER_LOCAL) then
-                fs.delete(INSTALLER_LOCAL)
-            end
-
-            print("")
-            print("Could not write installer:")
-            print(tostring(writeReason))
-
-            return false, tostring(writeReason)
-        end
-
-        print(
-            "Downloaded "
-            .. tostring(#contents)
-            .. " bytes."
-        )
-        print("Starting installer...")
-        sleep(0.3)
-
         ui.restoreNative()
-
-        local completed =
-            os.run(
-                getfenv(),
-                INSTALLER_LOCAL
-            )
-
-        if fs.exists(INSTALLER_LOCAL) then
-            fs.delete(INSTALLER_LOCAL)
-        end
-
-        if completed then
-            return true
-        end
-
-        ui.configure(settings)
-        return false, "Installer returned an error"
+        print(title or "Install MCNet")
+        print("Trusted pinned kit directory (blank cancels)")
+        local root = read()
+        if root == "" then return false, "Cancelled" end
+        local path = fs.combine(root, "bootstrap")
+        if not fs.exists(path) then return false, "Missing bootstrap" end
+        return os.run(getfenv(), path, root), "Check kit and storage"
     end
 
     local function installOrUpdate()
@@ -618,6 +530,8 @@ function application.run(context)
     end
 
     local tests = {
+        {label="Block controller tests", compactLabel="Block", path="tests/trains/block_controller_test.lua"},
+        {label="Infrastructure tests", compactLabel="Survey", path="tests/trains/infrastructure_test.lua"},
         {
             label = "Packet protocol tests",
             compactLabel = "Packet tests",

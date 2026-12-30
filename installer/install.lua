@@ -1,278 +1,76 @@
--- MCNet standalone installer
--- Version 1.1.0
---
--- Standalone: depends on no installed MCNet files.
---
--- v1.1 changes:
---   * Downloads and commits ONE file at a time, so updates no longer need
---     enough free space for a second complete MCNet installation.
---   * Remains compatible with the current v0.9.2 full manifest.
---   * Adds support for a future modular manifest using package tags.
---   * Reads .mcnet/device.lua so a modular manifest can install only the
---     packages needed by the configured device role.
---   * Removes only manifest-managed files that are no longer selected.
---   * Leaves persistent .mcnet configuration alone unless manifest.remove
---     explicitly names a path.
-
-local BASE_URL = "https://raw.githubusercontent.com/moorm015/MCNet-Deploy/main/"
-local MANIFEST_REMOTE = "mcnet-manifest.lua"
-local MANIFEST_LOCAL = ".mcnet-manifest.lua"
-
-local TEMP_ROOT = ".mcnet-stage"
-local TEMP_FILE = TEMP_ROOT .. "/download.file"
-local BACKUP_FILE = TEMP_ROOT .. "/previous.file"
-
-local INSTALL_STATE = ".mcnet/install_state.lua"
+-- MCNet offline installer 2.0. tools/kit.py prefixes the trusted release index.
+local root, command = ...
+assert(expected and revision and root, "Run the pinned kit bootstrap with its directory")
 local DEVICE_CONFIG = ".mcnet/device.lua"
-
-local width, height = term.getSize()
-local hasColour = false
-
-if term.isColor then
-    hasColour = term.isColor()
-elseif term.isColour then
-    hasColour = term.isColour()
+local state = ".mcnet/install_state.lua"
+local work = ".mcnet-update/"
+local active = work .. "active"
+local previous = work .. "previous"
+local function safePath(p)
+    return type(p)=="string" and p:match("^[%w_/%.%-]+$") and not p:match("^[/%.]") and not p:find("..",1,true)
 end
-
-local function setText(colour)
-    if hasColour then
-        term.setTextColor(colour)
-    end
+local function readFile(p)
+    local f=assert(fs.open(p,"r"),"Missing "..p)
+    local s=f.readAll()
+    f.close()
+    return s
 end
-
-local function setBackground(colour)
-    if hasColour then
-        term.setBackgroundColor(colour)
-    end
+local function ensure(p)
+    local d=fs.getDir(p)
+    if d~="" and not fs.exists(d) then fs.makeDir(d) end
 end
-
-local function resetColours()
-    setBackground(colors.black)
-    setText(colors.white)
+local function write(p,s)
+    ensure(p)
+    local f=assert(fs.open(p,"w"),"Cannot stage "..p)
+    f.write(s)
+    f.close()
+    assert(readFile(p)==s,"Write verification failed "..p)
 end
-
-local function refreshSize()
-    width, height = term.getSize()
+local function move(p,q)
+    ensure(q)
+    fs.move(p,q)
 end
-
-local function clear()
-    refreshSize()
-    resetColours()
-    term.clear()
-    term.setCursorPos(1, 1)
+local function checked(name)
+    local s=readFile(fs.combine(root,name)):gsub("\r\n","\n")
+    local a,b=1,0
+    for i=1,#s do
+        a=(a+s:byte(i))%65521
+        b=(a+b)%65521
+    end
+    assert(b*65536+a==expected[name],"Wrong kit file "..name)
+    assert(loadstring(s,"@"..name))
+    return s
 end
-
-local function clip(value, maximum)
-    local text = tostring(value or "")
-    maximum = math.max(0, maximum or width)
-
-    if #text <= maximum then
-        return text
+local function rollback()
+    if not fs.exists(active) then
+        assert(fs.exists(previous),"No recovery record")
+        move(previous,active)
     end
-
-    if maximum <= 3 then
-        return string.sub(text, 1, maximum)
+    local files=textutils.unserialize(readFile(active))
+    assert(type(files)=="table","Invalid recovery record")
+    for i=#files,1,-1 do
+        local entry=files[i]
+        local p=entry.path
+        assert(p==state or safePath(p))
+        local old=work.."old/"..p
+        if fs.exists(old) or not entry.had then
+            if fs.exists(p) then fs.delete(p) end
+            if entry.had then move(old,p) end
+        end
     end
-
-    return string.sub(text, 1, maximum - 3) .. "..."
+    fs.delete(active)
+    print("Code restored. Check saved device role before reboot.")
 end
-
-local function centre(y, text, colour)
-    refreshSize()
-    text = clip(text, width)
-
-    local x = math.max(
-        1,
-        math.floor((width - #text) / 2) + 1
-    )
-
-    term.setCursorPos(x, y)
-
-    if colour then
-        setText(colour)
-    end
-
-    write(text)
+if command=="rollback" then rollback() return end
+assert(not fs.exists(active),"Interrupted install. Use rollback first.")
+if command=="accept" then
+    assert(fs.exists(previous),"No completed update")
+    fs.delete(".mcnet-update")
+    print("Previous code backup released")
+    return
 end
-
-local function header(subtitle)
-    clear()
-    centre(1, "MCNet Installer", colors.lime)
-    centre(
-        2,
-        string.rep("=", math.min(15, width)),
-        colors.green
-    )
-
-    if subtitle then
-        centre(4, subtitle, colors.lightGray)
-    end
-
-    resetColours()
-end
-
-local function progress(current, total, label)
-    refreshSize()
-
-    local y = math.max(
-        6,
-        math.min(height - 3, 11)
-    )
-
-    local barWidth = math.max(
-        8,
-        math.min(30, width - 8)
-    )
-
-    local fraction = 0
-    if total > 0 then
-        fraction = current / total
-    end
-
-    fraction = math.max(0, math.min(1, fraction))
-
-    local filled = math.floor(barWidth * fraction)
-    local bar =
-        "["
-        .. string.rep("=", filled)
-        .. string.rep(" ", barWidth - filled)
-        .. "]"
-
-    centre(y, bar, colors.green)
-    centre(
-        y + 1,
-        tostring(current) .. "/" .. tostring(total),
-        colors.white
-    )
-    centre(
-        y + 2,
-        clip(label or "", math.max(1, width - 4)),
-        colors.lightGray
-    )
-    resetColours()
-end
-
-local function safePath(path)
-    if type(path) ~= "string" or path == "" then
-        return false
-    end
-
-    if string.sub(path, 1, 1) == "/" then
-        return false
-    end
-
-    if string.find(path, "..", 1, true) then
-        return false
-    end
-
-    return true
-end
-
-local function ensureDirectory(path)
-    local directory = fs.getDir(path)
-
-    if directory ~= "" and not fs.exists(directory) then
-        fs.makeDir(directory)
-    end
-end
-
-local function deleteIfExists(path)
-    if fs.exists(path) then
-        fs.delete(path)
-    end
-end
-
-local function cleanTemporary()
-    if fs.exists(TEMP_ROOT) then
-        fs.delete(TEMP_ROOT)
-    end
-end
-
-local function prepareTemporary()
-    cleanTemporary()
-    fs.makeDir(TEMP_ROOT)
-end
-
-local function writeFile(path, contents)
-    ensureDirectory(path)
-    deleteIfExists(path)
-
-    local file = fs.open(path, "w")
-    if not file then
-        return false, "Could not write " .. path
-    end
-
-    local ok, reason = pcall(function()
-        file.write(contents)
-    end)
-
-    file.close()
-
-    if not ok then
-        deleteIfExists(path)
-        return false, tostring(reason)
-    end
-
-    return true
-end
-
-local function downloadText(path)
-    if not http or not http.get then
-        return nil, "HTTP is disabled or unavailable"
-    end
-
-    local response, reason = http.get(BASE_URL .. path)
-
-    if not response then
-        return nil,
-            "Could not download "
-            .. path
-            .. ": "
-            .. tostring(reason)
-    end
-
-    local contents = response.readAll()
-    response.close()
-
-    if not contents or #contents == 0 then
-        return nil, "Downloaded file was empty: " .. path
-    end
-
-    return contents
-end
-
-local function loadManifest()
-    local contents, reason = downloadText(MANIFEST_REMOTE)
-    if not contents then
-        return nil, reason
-    end
-
-    local written, writeReason =
-        writeFile(MANIFEST_LOCAL, contents)
-
-    if not written then
-        return nil, writeReason
-    end
-
-    local loaded, manifest = pcall(dofile, MANIFEST_LOCAL)
-
-    if not loaded then
-        return nil, "Manifest error: " .. tostring(manifest)
-    end
-
-    if type(manifest) ~= "table"
-        or type(manifest.files) ~= "table"
-    then
-        return nil, "Manifest format is invalid"
-    end
-
-    if #manifest.files == 0 then
-        return nil, "Manifest does not contain any files"
-    end
-
-    return manifest
-end
-
+assert(not fs.exists(previous),"Check previous install, then accept or rollback")
+assert(command==nil,"Unknown operation")
 local function loadDeviceRole()
     if not fs.exists(DEVICE_CONFIG) then
         return nil
@@ -419,269 +217,51 @@ local function getPackageNames(packages)
     return result
 end
 
-local function replaceFile(destination, contents)
-    deleteIfExists(TEMP_FILE)
-    deleteIfExists(BACKUP_FILE)
 
-    local written, reason =
-        writeFile(TEMP_FILE, contents)
-
-    if not written then
-        return false, reason
-    end
-
-    ensureDirectory(destination)
-
-    local hadExisting = fs.exists(destination)
-
-    if hadExisting then
-        local backedUp, backupReason =
-            pcall(
-                fs.move,
-                destination,
-                BACKUP_FILE
-            )
-
-        if not backedUp then
-            deleteIfExists(TEMP_FILE)
-            return false,
-                "Could not prepare "
-                .. destination
-                .. ": "
-                .. tostring(backupReason)
-        end
-    end
-
-    local committed, commitReason =
-        pcall(
-            fs.move,
-            TEMP_FILE,
-            destination
-        )
-
-    if not committed then
-        if hadExisting
-            and fs.exists(BACKUP_FILE)
-            and not fs.exists(destination)
-        then
-            pcall(
-                fs.move,
-                BACKUP_FILE,
-                destination
-            )
-        end
-
-        deleteIfExists(TEMP_FILE)
-
-        return false,
-            "Could not install "
-            .. destination
-            .. ": "
-            .. tostring(commitReason)
-    end
-
-    deleteIfExists(BACKUP_FILE)
-    return true
+local manifest=assert(loadstring(checked("mcnet-manifest.lua")))()
+local role=loadDeviceRole()
+if fs.exists(DEVICE_CONFIG) then
+    local ok,d=pcall(dofile,DEVICE_CONFIG)
+    assert(ok and type(d)=="table" and type(d.type)=="string","Repair identity first")
 end
-
-local function removeObsolete(manifest, unselected)
-    -- Only modular manifests remove deselected package files.
-    if type(manifest.packages) == "table" then
-        for _, entry in ipairs(unselected or {}) do
-            local path = entry.destination
-
-            if safePath(path) and fs.exists(path) then
-                fs.delete(path)
-            end
-        end
-    end
-
-    if type(manifest.remove) == "table" then
-        for _, path in ipairs(manifest.remove) do
-            if safePath(path) and fs.exists(path) then
-                fs.delete(path)
-            end
-        end
-    end
+local packages=selectedPackages(manifest,role)
+local files,unused,why=selectFiles(manifest,packages)
+assert(files,why)
+print("MCNet "..manifest.version.." "..revision:sub(1,12).." "..(role or "DEFAULT"))
+local changes,installed={},{}
+local function stage(p,data)
+    assert(not fs.isDir(p),"Unexpected directory "..p)
+    local new=work.."new/"..p
+    if data then write(new,data) end
+    changes[#changes+1]={path=p,had=fs.exists(p),replace=data~=nil}
 end
-
-local function writeInstallState(
-    manifest,
-    role,
-    packages,
-    selected
-)
-    ensureDirectory(INSTALL_STATE)
-
-    local installedFiles = {}
-
-    for _, entry in ipairs(selected) do
-        table.insert(installedFiles, entry.destination)
-    end
-
-    local state = {
-        name = manifest.name or "MCNet",
-        version = manifest.version or "UNKNOWN",
-        protocol = manifest.protocol or 1,
-        entrypoint = manifest.entrypoint or "kernel/boot.lua",
-        files = #selected,
-        installedFiles = installedFiles,
-        role = role or "UNCONFIGURED",
-        packages = getPackageNames(packages),
-        modular = type(manifest.packages) == "table",
-        computerID = os.getComputerID()
-    }
-
-    local file = fs.open(INSTALL_STATE, "w")
-    if not file then
-        return false, "Could not write install metadata"
-    end
-
-    local ok, reason = pcall(function()
-        file.write("return ")
-        file.write(textutils.serialize(state))
-        file.write("\n")
-    end)
-
-    file.close()
-
-    if not ok then
-        return false, tostring(reason)
-    end
-
-    return true
+for i,item in ipairs(files) do
+    installed[i]=item.destination
+    stage(item.destination,checked(item.source))
+    if i%4==0 then sleep(0) end
 end
-
-local function install()
-    cleanTemporary()
-    header("Contacting deployment server...")
-
-    local manifest, reason = loadManifest()
-    if not manifest then
-        error(reason, 0)
-    end
-
-    local role = loadDeviceRole()
-    local packages = selectedPackages(manifest, role)
-
-    local selected, unselected, selectReason =
-        selectFiles(manifest, packages)
-
-    if not selected then
-        error(selectReason, 0)
-    end
-
-    header("Preparing " .. tostring(manifest.name or "MCNet"))
-    print("")
-    print("Package : " .. tostring(manifest.name or "MCNet"))
-    print("Version : " .. tostring(manifest.version or "UNKNOWN"))
-    print("Device  : " .. tostring(role or "UNCONFIGURED"))
-
-    if packages then
-        local names = getPackageNames(packages)
-        print("Mode    : Modular")
-        print(
-            "Packages: "
-            .. (
-                #names > 0
-                and table.concat(names, ", ")
-                or "shared only"
-            )
-        )
-    else
-        print("Mode    : Legacy/full")
-    end
-
-    print(
-        "Files   : "
-        .. tostring(#selected)
-        .. "/"
-        .. tostring(#manifest.files)
-    )
-    print("")
-
-    prepareTemporary()
-
-    for index, entry in ipairs(selected) do
-        progress(
-            index - 1,
-            #selected,
-            "Downloading " .. entry.source
-        )
-
-        local contents, downloadReason =
-            downloadText(entry.source)
-
-        if not contents then
-            cleanTemporary()
-            error(downloadReason, 0)
-        end
-
-        progress(
-            index - 1,
-            #selected,
-            "Installing " .. entry.destination
-        )
-
-        local installed, installReason =
-            replaceFile(entry.destination, contents)
-
-        if not installed then
-            cleanTemporary()
-            error(installReason, 0)
-        end
-
-        sleep(0.02)
-    end
-
-    progress(
-        #selected,
-        #selected,
-        "Removing obsolete packages"
-    )
-
-    removeObsolete(manifest, unselected)
-
-    local metadataWritten, metadataReason =
-        writeInstallState(
-            manifest,
-            role,
-            packages,
-            selected
-        )
-
-    if not metadataWritten then
-        cleanTemporary()
-        error(metadataReason, 0)
-    end
-
-    cleanTemporary()
-
-    header("Installation complete")
-    print("")
-    setText(colors.lime)
-    print(
-        "MCNet "
-        .. tostring(manifest.version or "")
-        .. " installed."
-    )
-    resetColours()
-    print("")
-    print("Installed " .. tostring(#selected) .. " files.")
-    print("The bootstrap will reboot this device.")
+assert(installed[1]=="startup","Supervisor must activate first")
+for _,item in ipairs(unused) do
+    if fs.exists(item.destination) then stage(item.destination) end
 end
-
-local completed, reason = pcall(install)
-resetColours()
-
-if not completed then
-    cleanTemporary()
-    clear()
-    setText(colors.red)
-    print("MCNet installation failed:")
-    resetColours()
-    print("")
-    print(tostring(reason))
-    print("")
-    error("Installation stopped", 0)
+for _,p in ipairs(manifest.remove or {}) do
+    if safePath(p) and fs.exists(p) then stage(p) end
 end
+stage(state,"return "..textutils.serialize({
+    name=manifest.name,version=manifest.version,protocol=manifest.protocol,
+    revision=revision,entrypoint=manifest.entrypoint,files=#files,installedFiles=installed,
+    role=role or "UNCONFIGURED",packages=getPackageNames(packages),modular=true,
+    computerID=os.getComputerID()
+}))
+write(work.."plan",textutils.serialize(changes))
+move(work.."plan",active)
+local ok,reason=pcall(function()
+    for _,entry in ipairs(changes) do
+        local p=entry.path
+        if entry.had then move(p,work.."old/"..p) end
+        if entry.replace then move(work.."new/"..p,p) end
+    end
+    move(active,previous)
+end)
+if not ok then rollback() error(reason,0) end
+print("Verified release installed. Reboot, check and accept before next sync.")

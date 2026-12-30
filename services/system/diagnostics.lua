@@ -83,46 +83,7 @@ function module.run(context)
         )
     end
 
-    if http and http.get then
-        local response, reason =
-            http.get(
-                context.baseUrl
-                .. "mcnet-manifest.lua"
-            )
-
-        if response then
-            local contents =
-                response.readAll()
-
-            response.close()
-
-            add(
-                results,
-                "Internet",
-                contents and #contents > 0,
-                "Manifest bytes: "
-                    .. tostring(
-                        contents
-                        and #contents
-                        or 0
-                    )
-            )
-        else
-            add(
-                results,
-                "Internet",
-                false,
-                tostring(reason)
-            )
-        end
-    else
-        add(
-            results,
-            "Internet",
-            false,
-            "HTTP unavailable"
-        )
-    end
+    add(results, "Release", true, tostring(context.version) .. " / offline kit")
 
     local missing = {}
 

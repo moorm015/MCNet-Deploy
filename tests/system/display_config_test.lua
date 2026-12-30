@@ -17,7 +17,11 @@ local saved = display.save(value,path)
 check("configuration saves", saved == true and fs.exists(path))
 local loaded = display.load(path)
 check("configuration loads", loaded.screens.left.dashboard == "communications.towers")
-check("future dashboards listed", #display.getDashboards("Trains") == 3)
+local ids = {}
+for _, item in ipairs(display.getDashboards("Trains")) do ids[item.id] = true end
+for _, name in ipairs({"station_sign","departures","platform","line_map","map","network_status","operations"}) do
+    check("dashboard " .. name, ids["trains." .. name])
+end
 if fs.exists(path) then fs.delete(path) end
 if fs.exists(path .. ".tmp") then fs.delete(path .. ".tmp") end
 print("") print("Passed: "..tostring(passed)) print("Failed: "..tostring(failed))

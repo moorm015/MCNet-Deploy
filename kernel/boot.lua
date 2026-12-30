@@ -1,5 +1,5 @@
 -- MCNet root boot kernel
--- Version 0.9.2
+-- Version 0.11.0-rc1
 -- Modular-installation ready.
 --
 -- Shared MCNet services are loaded on every configured device. Role-specific
@@ -12,10 +12,9 @@
 -- This kernel never deletes them. A future role-package change may remove old
 -- role CODE while retaining its saved configuration for later reuse.
 
-local VERSION = "0.9.2"
+local VERSION = "0.11.0-rc1"
 local PROTOCOL = 1
-local BASE_URL = "https://raw.githubusercontent.com/moorm015/MCNet-Deploy/main/"
-local INSTALLER_URL = BASE_URL .. "installer/install.lua"
+
 
 local function plainFailure(message)
     term.clear()
@@ -552,8 +551,7 @@ loading.step("System services loaded")
 local context = {
     version = VERSION,
     protocol = PROTOCOL,
-    baseUrl = BASE_URL,
-    installerUrl = INSTALLER_URL,
+
 
     -- This is now the device-specific dependency list used by diagnostics.
     requiredFiles = requiredFiles,

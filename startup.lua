@@ -5,6 +5,11 @@ local BOOT_PATH = "kernel/boot.lua"
 local LOG_PATH = ".mcnet/supervisor.log"
 
 local function appendLog(message)
+    if fs.exists(LOG_PATH) and fs.getSize(LOG_PATH) >= 8192 then
+        local old = LOG_PATH .. ".old"
+        if fs.exists(old) then fs.delete(old) end
+        fs.move(LOG_PATH, old)
+    end
     if not fs.exists(".mcnet") then fs.makeDir(".mcnet") end
     local file = fs.open(LOG_PATH, "a")
     if file then
@@ -18,6 +23,17 @@ end
 local failures = 0
 
 while true do
+    if fs.exists(".mcnet-update/active") then
+        print("Interrupted MCNet update. Run kit bootstrap with rollback.")
+        return
+    end
+    print("MCNet - press R for CraftOS recovery")
+    local timer = os.startTimer(1.5)
+    while true do
+        local e, v = os.pullEventRaw()
+        if e == "terminate" or (e == "char" and v:lower() == "r") then return end
+        if e == "timer" and v == timer then break end
+    end
     if not fs.exists(BOOT_PATH) then
         term.clear()
         term.setCursorPos(1, 1)
@@ -41,5 +57,9 @@ while true do
     term.setCursorPos(1, 1)
     print("MCNet supervisor")
     print("Restarting MCNet after an unexpected stop...")
+    if failures >= 3 then
+        print("Repeated kernel exit. Recovery shell. See " .. LOG_PATH)
+        return
+    end
     sleep(math.min(10, 2 + failures))
 end
