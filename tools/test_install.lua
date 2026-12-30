@@ -21,7 +21,7 @@ mockDisk[".mcnet/messages.lua"]="untouched"
 local env={}
 for k,v in pairs(_G) do env[k]=v end
 env._G=env
-local pin="14efe273b69f43a2a82fc246389c23f751fd08a6"
+local pin="a474efdfad60de79507918b2c86d3234db542aee"
 local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
 -- Both 1.75 text readers join lines without the final line terminator.
 local function readAll(s) return (s:gsub("\r\n","\n"):gsub("\n$","")) end
@@ -54,6 +54,30 @@ assert(mockDisk.startup==mockDisk["kit/startup.lua"])
 online(nil,"rollback")
 fs.open=open
 assert(mockDisk.startup=="old" and mockDisk[".mcnet/messages.lua"]=="untouched")
+-- A failed RC1 stage can consume most of the old TEST disk.
+mockDisk[".mcnet/device.lua"]="return {type='TEST',address='TST-047',computerID=7}"
+local staged=".mcnet-update/new/services/communications/core_server.lua"
+mockDisk[".mcnet-update/new"]=true
+mockDisk[staged]="partial"
+local free=fs.getFreeSpace
+fs.getFreeSpace=function() return 100 end
+local ok,why=pcall(boot,"kit")
+assert(not ok and why:find("more bytes") and not fs.exists(staged))
+assert(mockDisk.startup=="old" and not fs.exists(".mcnet-update/active"))
+fs.getFreeSpace=free
+fs.open=function(p,mode)
+    local f=open(p,mode)
+    if p==staged and mode=="w" then
+        local write=f.write
+        f.write=function(s) write(s:sub(1,8192)) end
+    end
+    return f
+end
+ok,why=pcall(boot,"kit")
+assert(not ok and why:find("Write verification failed "..staged,1,true))
+assert(mockDisk.startup=="old" and not fs.exists(".mcnet-update/active"))
+fs.open=open
+mockDisk[".mcnet/device.lua"]=nil
 local bad="kit/kernel/boot.lua"
 local original=mockDisk[bad]
 mockDisk[bad]="damaged"
@@ -101,7 +125,6 @@ return {
     peripheral={getNames=function() return {} end,getType=noop}
     redstone={setBundledOutput=noop,getBundledInput=function() return 0 end}
     fs.list=function() return {} end
-    fs.getSize=function() return 0 end
     disk={isPresent=function() return false end}
     parallel={waitForAny=function(app,...) app() end}
     local output=""

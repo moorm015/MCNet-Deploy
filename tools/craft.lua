@@ -19,6 +19,7 @@ delete=function(p)
     for k in pairs(disk) do if k:sub(1,#p+1)==p.."/" then disk[k]=nil end end
 end,
 move=function(p,q) assert(disk[p] and not disk[q],p.." -> "..q);disk[q]=disk[p];disk[p]=nil end,
+getSize=function(p) return #(disk[p] or source[p]) end,
 getFreeSpace=function() return 1000000 end}
 function fs.open(p,mode)
     local s=disk[p] or source[p]

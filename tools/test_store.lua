@@ -51,3 +51,80 @@ mockDisk[path]=nil
 mockDisk[path..".tmp"]="return {flag="
 assert(not pcall(data.load,path) and not fs.exists(path) and fs.exists(path..".tmp"))
 fs.open=original
+
+-- RC1 crashed at 45% when readAll returned "" on an existing file.
+local mail=".mcnet/messages.lua"
+local valid='return {inbox={{id="A",text="kept"}},outbox={}}'
+local function reset()
+    local keys={}
+    for k in pairs(mockDisk) do
+        if k:sub(1,#mail)==mail then keys[#keys+1]=k end
+    end
+    for _,k in ipairs(keys) do mockDisk[k]=nil end
+end
+reset()
+mockDisk[mail]=""
+m=client()
+assert(#m.getInbox()==0 and m.send("PC-7","first"))
+assert(mockDisk[mail..".recovery"]=="")
+reset()
+mockDisk[mail]=""
+mockDisk[mail..".prev"]=valid
+mockDisk[mail..".tmp"]=valid:gsub("kept","alternate")
+m=client()
+assert(m.getInbox()[1].text=="kept" and mockDisk[mail..".recovery"]=="")
+assert(m.send("PC-7","second"))
+assert(mockDisk[mail..".tmp.recovery"]:find("alternate"))
+reset()
+mockDisk[mail]="return {inbox={"
+mockDisk[mail..".prev"]="return {inbox={false}}"
+mockDisk[mail..".tmp"]=valid
+m=client()
+assert(m.getInbox()[1].text=="kept")
+assert(mockDisk[mail..".recovery"]=="return {inbox={" and mockDisk[mail..".prev"])
+local function blocked()
+    local before=mockDisk[mail]
+    local count=#sent
+    m=client()
+    assert(m.storageWarning:find("repair",1,true) and not m.send("PC-7","blocked"))
+    assert(handlers.MESSAGING(packet)==false and #sent==count and mockDisk[mail]==before)
+end
+for _,s in ipairs({"return {","\n","return {outbox={true}}","return {inbox='bad'}","return {unknown=1}"}) do
+    reset()
+    mockDisk[mail]=s
+    blocked()
+end
+reset()
+mockDisk[mail]=""
+mockDisk[mail..".tmp"]="return {"
+blocked()
+reset()
+mockDisk[mail]=valid
+fs.open=function(p,mode)
+    if p==mail then return nil end
+    return original(p,mode)
+end
+blocked()
+fs.open=function(p,mode)
+    local f=original(p,mode)
+    if p==mail then f.readAll=function() return "" end end
+    return f
+end
+blocked()
+fs.open=function(p,mode)
+    local f=original(p,mode)
+    if p==mail and mode=="rb" then return nil end
+    if p==mail then f.readAll=function() return "return {}" end end
+    return f
+end
+blocked()
+fs.open=original
+mockDisk[".mcnet/contacts.lua"]="return {"
+local book=dofile("services/communications/contacts.lua").new()
+assert(book.storageWarning and not book.add("Sam","PC-7"))
+assert(mockDisk[".mcnet/contacts.lua"]=="return {")
+mockDisk[path]="return {devices={broken=true}}"
+local core=dofile("services/communications/core_server.lua").new(network,{address="SRV-001"},{},path)
+assert(core.storageWarning and handlers.MAILBOX({type="SUBMIT"})==false)
+core.tick()
+assert(mockDisk[path]=="return {devices={broken=true}}")
