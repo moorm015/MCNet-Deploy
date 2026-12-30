@@ -3817,23 +3817,12 @@ function application.run(context)
 
     end
 
-    local function drawDashboard(
-
-        profile
-
-    )
-
-        local data =
-
-            coreClient
-
-            and coreClient.getSnapshot()
-
-            or {
-
-                coreOnline = false
-
-            }
+    local wallData
+    local function drawDashboard(profile)
+        if profile.dashboard:match("^communications%.") and not wallData then
+            wallData=coreClient and coreClient.getSnapshot() or {coreOnline=false}
+        end
+        local data=wallData
 
         if profile.dashboard
 
@@ -3937,7 +3926,9 @@ function application.run(context)
 
     end
 
-    local function drawAll()
+    local painted={}
+    local function drawAll(force)
+        wallData=nil
 
         for name, profile in pairs(
 
@@ -3945,9 +3936,8 @@ function application.run(context)
 
         ) do
 
-            if peripheral.getType(name)
-
-                == "monitor" then
+            if (force or profile.dashboard~="trains.map" or not painted[name])
+                and peripheral.getType(name)=="monitor" then
 
                 local monitor =
 
@@ -3955,7 +3945,7 @@ function application.run(context)
 
                 if monitor then
 
-                    if monitor.setTextScale then
+                    if (force or not painted[name]) and monitor.setTextScale then
 
                         pcall(
 
@@ -3993,6 +3983,7 @@ function application.run(context)
 
                     ui.restoreNative()
 
+                    painted[name]=ok
                     if not ok then
 
                         -- Keep other monitors running if one renderer fails.
@@ -4169,7 +4160,7 @@ function application.run(context)
 
         )
 
-        drawAll()
+        drawAll(true)
 
         local timer =
 
@@ -4233,9 +4224,9 @@ function application.run(context)
 
                 or event[1]
 
-                    == "peripheral_detach" then
+                    == "peripheral_detach" or event[1]=="monitor_resize" then
 
-                drawAll()
+                drawAll(true)
 
             end
 

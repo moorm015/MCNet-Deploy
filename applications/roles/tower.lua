@@ -38,6 +38,11 @@ function application.run(context)
         ui.printField("Destinations", status.knownDestinations, start + 7)
         ui.printField("Forwarded", status.counters.framesForwarded, start + 8)
         ui.printField("Dropped", status.counters.framesDropped, start + 9)
+        local c=status.counters
+        ui.printField("RX/TX/dup", c.modemEvents.."/"..c.framesSent.."/"..c.duplicates,start+10)
+        ui.printField("Routes/retry", c.routeBuilds.."/"..c.retries,start+11)
+        ui.printField("Queue peak", c.highWater,start+12)
+        ui.printField("Core ACK age", core.heartbeatAge and math.floor(core.heartbeatAge).."s" or "UNKNOWN",start+13)
         ui.pause()
     end
 

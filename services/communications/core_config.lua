@@ -6,9 +6,9 @@ local PATH = ".mcnet/core.lua"
 
 local defaults = {
     coreAddress = "SRV-001",
-    heartbeatInterval = 8,
-    snapshotInterval = 12,
-    onlineTimeout = 28,
+    heartbeatInterval = 30,
+    snapshotInterval = 60,
+    onlineTimeout = 110,
     mailboxRetryInterval = 6,
     mailboxRetention = 120,
     maxMailbox = 500,
@@ -52,6 +52,7 @@ function module.normalise(config)
     result.heartbeatInterval = numberInRange(result.heartbeatInterval, defaults.heartbeatInterval, 3, 120)
     result.snapshotInterval = numberInRange(result.snapshotInterval, defaults.snapshotInterval, 5, 180)
     result.onlineTimeout = numberInRange(result.onlineTimeout, defaults.onlineTimeout, 10, 600)
+    result.onlineTimeout=math.max(result.onlineTimeout,3*result.heartbeatInterval+10)
     result.mailboxRetryInterval = numberInRange(result.mailboxRetryInterval, defaults.mailboxRetryInterval, 2, 120)
     result.mailboxRetention = numberInRange(result.mailboxRetention, defaults.mailboxRetention, 30, 3600)
     result.maxMailbox = math.floor(numberInRange(result.maxMailbox, defaults.maxMailbox, 10, 5000))

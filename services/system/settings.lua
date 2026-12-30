@@ -4,6 +4,7 @@ local module = {}
 local PATH = ".mcnet/settings.lua"
 
 local defaults = {
+    pdaIdleEnabled=true, pdaIdleShutdown=300,
     theme = "green",
     animations = true,
     logo = "random",

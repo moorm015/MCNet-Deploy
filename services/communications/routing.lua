@@ -48,6 +48,13 @@ function module.new(selfAddress, config)
     local neighbours = {}
     local localEndpoints = {}
     local lsdb = {}
+    local cache, localRevision, builds = nil, 0, 0
+    local function changed()
+        localRevision = localRevision + 1
+        cache = nil
+    end
+    function routing.revision() return localRevision end
+    function routing.builds() return builds end
 
     local function fresh(record, timeout)
         local timestamp =
@@ -66,6 +73,7 @@ function module.new(selfAddress, config)
         neighbours = {}
         localEndpoints = {}
         lsdb = {}
+        changed()
     end
 
     function routing.updateNeighbour(neighbourAddress, distance, metadata)
@@ -75,6 +83,7 @@ function module.new(selfAddress, config)
             return false
         end
 
+        if not neighbours[neighbourAddress] or (metadata and metadata.bootId ~= neighbours[neighbourAddress].bootId) then changed() end
         local record = neighbours[neighbourAddress] or {
             address = neighbourAddress
         }
@@ -83,6 +92,7 @@ function module.new(selfAddress, config)
         record.lastSeen = now()
         record.region = metadata and metadata.region or record.region
         record.friendlyName = metadata and metadata.friendlyName or record.friendlyName
+        record.bootId = metadata and metadata.bootId
         neighbours[neighbourAddress] = record
         return true
     end
@@ -104,6 +114,10 @@ function module.new(selfAddress, config)
         record.region = metadata and metadata.region or record.region
         record.friendlyName = metadata and metadata.friendlyName or record.friendlyName
         record.systemName = metadata and metadata.systemName or record.systemName
+        if not localEndpoints[endpointAddress] or record.session ~= (metadata and metadata.session)
+            or record.generation ~= (metadata and metadata.generation) then changed() end
+        record.session = metadata and metadata.session
+        record.generation = metadata and metadata.generation
         localEndpoints[endpointAddress] = record
         return true
     end
@@ -124,10 +138,8 @@ function module.new(selfAddress, config)
             if fresh(record, config.endpointTimeout) then
                 table.insert(endpointList, {
                     address = endpointAddress,
-                    type = record.type,
-                    region = record.region,
-                    friendlyName = record.friendlyName,
-                    systemName = record.systemName
+                    type = record.type, session = record.session,
+                    generation = record.generation
                 })
             end
         end
@@ -174,7 +186,31 @@ function module.new(selfAddress, config)
             return false, "LSA is not newer"
         end
 
+        local links, endpoints = payload.neighbours or {}, payload.endpoints or {}
+        if type(links) ~= "table" or type(endpoints) ~= "table" or #links>512 or #endpoints>512 then return false end
+        local signature = {bootId}
+        local linked = {}
+        for _,n in ipairs(links) do
+            if type(n)~="string" then return false end
+            linked[n]=true
+            signature[#signature+1]=n
+        end
+        for _,e in ipairs(endpoints) do
+            if type(e)~="table" or type(e.address)~="string" or
+                (e.generation and type(e.generation)~="number") then return false end
+            signature[#signature+1]=e.address..":"..tostring(e.session)..":"..tostring(e.generation)
+        end
+        local key = table.concat(signature,"|")
+        if not current or key~=current.key then cache=nil end
+        for _,e in ipairs(endpoints) do
+            local old = localEndpoints[e.address]
+            if old and e.session and old.session==e.session and (e.generation or 0)>(old.generation or 0) then
+                localEndpoints[e.address]=nil
+                changed()
+            end
+        end
         lsdb[origin] = {
+            key=key, linked=linked,
             origin = origin,
             bootId = bootId,
             sequence = sequence,
@@ -223,7 +259,8 @@ function module.new(selfAddress, config)
             config.topologyTimeout
         )
 
-        -- Lua 5.1 cannot safely delete keys during pairs() traversal.
+        if #expiredNeighbours+#expiredEndpoints>0 then changed() end
+        if #expiredTopology>0 then cache=nil end
         for _, key in ipairs(expiredNeighbours) do
             neighbours[key] = nil
         end
@@ -242,111 +279,55 @@ function module.new(selfAddress, config)
         return fresh(record, config.endpointTimeout) == true
     end
 
-    function routing.getEndpointOwner(destination)
-        if routing.isLocalEndpoint(destination) then
-            return address
+    -- Only use a directly heard first hop. A remote withdrawal overrides a stale reverse link.
+    local function routes()
+        if cache then return cache end
+        builds = builds + 1
+        local graph, owners, claims = {}, {}, {}
+        for n in pairs(neighbours) do addEdge(graph,address,n) end
+        for origin,record in pairs(lsdb) do
+            for _,n in ipairs(record.neighbours) do
+                if n~=address and lsdb[n] and lsdb[n].linked[origin] then addEdge(graph,origin,n) end
+            end
         end
-
-        for origin, record in pairs(lsdb) do
-            if fresh(record, config.topologyTimeout) then
-                for _, endpoint in ipairs(record.endpoints or {}) do
-                    if endpoint.address == destination then
-                        return origin
+        local queue, first, head = {address}, {[address]=address}, 1
+        while head<=#queue do
+            local u=queue[head]
+            head=head+1
+            for n in pairs(graph[u] or {}) do
+                if not first[n] then
+                    first[n]=u==address and n or first[u]
+                    queue[#queue+1]=n
+                end
+            end
+        end
+        for origin,record in pairs(lsdb) do
+            if first[origin] then
+                for _,e in ipairs(record.endpoints) do
+                    local old=claims[e.address]
+                    if not old or (old.session==e.session and (e.generation or 0)>(old.generation or 0))
+                        or (old.session~=e.session and record.receivedAt>lsdb[owners[e.address]].receivedAt) then
+                        claims[e.address],owners[e.address]=e,origin
                     end
                 end
             end
         end
+        cache={first=first,owners=owners}
+        return cache
+    end
 
-        return nil
+    function routing.getEndpointOwner(destination)
+        if routing.isLocalEndpoint(destination) then return address end
+        return routes().owners[destination]
     end
 
     function routing.getNextHop(destination)
-        routing.prune()
-        destination = tostring(destination or "")
-
-        if destination == "" then
-            return nil, "Destination is missing"
-        end
-
-        if destination == address then
-            return address, "local"
-        end
-
-        if routing.isLocalEndpoint(destination) then
-            return destination, "endpoint"
-        end
-
-        local owner = routing.getEndpointOwner(destination)
-
-        if not owner then
-            if neighbours[destination] or lsdb[destination] then
-                owner = destination
-            end
-        end
-
-        if not owner then
-            return nil, "No route is known"
-        end
-
-        if owner == address then
-            return destination, "endpoint"
-        end
-
-        local graph = {}
-
-        for neighbourAddress in pairs(neighbours) do
-            addEdge(graph, address, neighbourAddress)
-        end
-
-        for origin, record in pairs(lsdb) do
-            for _, neighbourAddress in ipairs(record.neighbours or {}) do
-                addEdge(graph, origin, neighbourAddress)
-            end
-        end
-
-        local queue = { address }
-        local head = 1
-        local visited = {
-            [address] = true
-        }
-        local parent = {}
-
-        while head <= #queue do
-            local current = queue[head]
-            head = head + 1
-
-            if current == owner then
-                break
-            end
-
-            for neighbourAddress in pairs(graph[current] or {}) do
-                if not visited[neighbourAddress] then
-                    visited[neighbourAddress] = true
-                    parent[neighbourAddress] = current
-                    table.insert(queue, neighbourAddress)
-                end
-            end
-        end
-
-        if not visited[owner] then
-            return nil, "Destination tower is unreachable"
-        end
-
-        local cursor = owner
-
-        while parent[cursor] and parent[cursor] ~= address do
-            cursor = parent[cursor]
-        end
-
-        if parent[cursor] == address then
-            return cursor, "tower"
-        end
-
-        if cursor == owner and neighbours[cursor] then
-            return cursor, "tower"
-        end
-
-        return nil, "Could not determine the first hop"
+        if destination==address then return address,"local" end
+        if routing.isLocalEndpoint(destination) then return destination,"endpoint" end
+        local r=routes()
+        local hop=r.first[r.owners[destination] or destination]
+        if hop then return hop,"tower" end
+        return nil,"Unreachable or unknown destination"
     end
 
     function routing.getNeighbours()
@@ -413,7 +394,7 @@ function module.new(selfAddress, config)
             neighbours = countMap(neighbours),
             localEndpoints = countMap(localEndpoints),
             topologyEntries = countMap(lsdb),
-            knownDestinations = #routing.getKnownDestinations()
+            knownDestinations = countMap(routes().first) + countMap(routes().owners) + countMap(localEndpoints)
         }
     end
 

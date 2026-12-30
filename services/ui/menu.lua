@@ -1,6 +1,6 @@
 -- MCNet keyboard, mouse and monitor-touch menu controller
 
-local module = {}
+local module = {redraws=0}
 
 local function findBackOption(options)
     for _, option in ipairs(options) do
@@ -43,6 +43,7 @@ function module.choose(ui, title, options, device, version)
     end
 
     while true do
+        module.redraws=module.redraws+1
         local startY = ui.drawHeader(title, device, version)
         local layout = ui.getLayout()
         local palette = ui.getPalette()
@@ -100,8 +101,13 @@ function module.choose(ui, title, options, device, version)
             ui.drawFooter(layout.compact and "Arrows Enter  Q back" or "Arrows/scroll select  Enter/click open  Q back")
         end
 
-        local event = { os.pullEvent() }
-        local eventName = event[1]
+        local event,eventName
+        repeat
+            event={os.pullEvent()}
+            eventName=event[1]
+        until eventName=="key" or eventName=="char" or eventName=="mouse_scroll"
+            or eventName=="mouse_click" or eventName=="monitor_touch"
+            or eventName=="term_resize" or eventName=="monitor_resize"
 
         if eventName == "key" then
             local key = event[2]

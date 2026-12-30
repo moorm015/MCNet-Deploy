@@ -10,18 +10,19 @@ local defaults = {
     preferredTower = "",
 
     tickInterval = 1,
-    beaconInterval = 4,
-    registrationInterval = 5,
-    lsaInterval = 8,
+    beaconInterval = 10,
+    registrationInterval = 15,
+    lsaInterval = 90,
 
-    towerTimeout = 14,
-    neighbourTimeout = 16,
-    endpointTimeout = 22,
-    topologyTimeout = 36,
+    towerTimeout = 35,
+    neighbourTimeout = 35,
+    endpointTimeout = 50,
+    topologyTimeout = 240,
 
     ackTimeout = 4,
     maxRetries = 4,
-    frameTTL = 16,
+    stagger = true,
+    frameTTL = 64,
     seenTimeout = 60
 }
 
@@ -81,6 +82,10 @@ function module.normalise(config)
     result.frameTTL = math.floor(numberInRange(result.frameTTL, defaults.frameTTL, 2, 64))
     result.seenTimeout = numberInRange(result.seenTimeout, defaults.seenTimeout, 10, 600)
 
+    result.towerTimeout = math.max(result.towerTimeout, 3*result.beaconInterval)
+    result.neighbourTimeout = math.max(result.neighbourTimeout, 3*result.beaconInterval)
+    result.endpointTimeout = math.max(result.endpointTimeout, 3*result.registrationInterval)
+    result.topologyTimeout = math.max(result.topologyTimeout, 2.5*result.lsaInterval)
     return result
 end
 

@@ -52,10 +52,13 @@ function module.new(network, initialDevice, config, cachePath)
     local device = deepCopy(initialDevice or {})
     local settings = config or {}
     local path = cachePath or CACHE_PATH
-    local cache = loadCache(path)
+    local cache = device.type=="TOWER" and normaliseCache({}) or loadCache(path)
+    local lastContact, revision, saves = nil,nil,0
+    local interval = settings.heartbeatInterval or 30
+    local phase=os.getComputerID()%math.min(25,interval)
     local running = false
-    local lastHeartbeat = -1000
-    local lastSnapshotRequest = -1000
+    local lastHeartbeat=os.clock()-interval+phase+3
+    local lastSnapshotRequest=os.clock()-(settings.snapshotInterval or 60)+phase+12
     local lastSnapshotClock = nil
     local heartbeatPacketId = nil
     local snapshotPacketId = nil
@@ -96,12 +99,12 @@ function module.new(network, initialDevice, config, cachePath)
     end
 
     local function requestSnapshot()
-        if snapshotPacketId then return false end
+        if device.type=="TOWER" or snapshotPacketId then return false end
         local sent, packetId = network.send(
             settings.coreAddress,
             "CORE",
             "SNAPSHOT_REQUEST",
-            { requestedBy = device.address },
+            { requestedBy=device.address, revision=revision, view=device.type=="PDA" and "directory" or "dashboard" },
             { priority = 2 }
         )
         if sent then snapshotPacketId = packetId end
@@ -109,28 +112,34 @@ function module.new(network, initialDevice, config, cachePath)
     end
 
     network.on("CORE", function(packet)
+        if packet.source~=settings.coreAddress or device.type=="TOWER" then return end
+        if packet.type=="UNCHANGED" then lastSnapshotClock=now() return end
         if packet.type ~= "SNAPSHOT" or type(packet.payload) ~= "table" then return end
+        revision=packet.payload.revision
         cache = normaliseCache(deepCopy(packet.payload))
         cache.receivedDay = os.day and os.day() or 0
         cache.receivedTime = os.time and os.time() or 0
         lastSnapshotClock = now()
-        saveCache(cache, path)
+        if device.type=="PDA" and saveCache(cache,path) then saves=saves+1 end
         if os.queueEvent then os.queueEvent("mcnet_core_snapshot") end
     end)
 
     network.onDelivery(function(packetId, status)
         if status ~= "DELIVERED" and status ~= "FAILED" then return end
-        if packetId == heartbeatPacketId then heartbeatPacketId = nil end
+        if packetId == heartbeatPacketId then
+            heartbeatPacketId = nil
+            if status=="DELIVERED" then lastContact=now() end
+        end
         if packetId == snapshotPacketId then snapshotPacketId = nil end
     end)
 
     function client.tick(force)
         local current = now()
-        if force or current - lastHeartbeat >= (settings.heartbeatInterval or 8) then
+        if force or current-lastHeartbeat>=interval then
             lastHeartbeat = current
             sendHeartbeat()
         end
-        if force or current - lastSnapshotRequest >= (settings.snapshotInterval or 12) then
+        if (device.type=="PDA" or device.type=="DISPLAY") and (force or current-lastSnapshotRequest>=(settings.snapshotInterval or 60)) then
             lastSnapshotRequest = current
             requestSnapshot()
         end
@@ -138,24 +147,23 @@ function module.new(network, initialDevice, config, cachePath)
 
     function client.run()
         running = true
-        client.tick(true)
-        local timer = os.startTimer(1)
+        client.tick(false)
+        local timer = os.startTimer(3)
         while running do
-            local event = { os.pullEvent() }
+            local event = { os.pullEvent("timer") }
             if event[1] == "timer" and event[2] == timer then
                 client.tick(false)
-                timer = os.startTimer(1)
+                timer = os.startTimer(3)
             end
         end
     end
 
     function client.stop() running = false end
     function client.setDevice(value) device = deepCopy(value or device) end
-    function client.requestSnapshot() lastSnapshotRequest = -1000; return requestSnapshot() end
+    function client.requestSnapshot() lastSnapshotRequest = now(); return requestSnapshot() end
 
     function client.isCoreOnline()
-        return lastSnapshotClock ~= nil
-            and now() - lastSnapshotClock <= (settings.onlineTimeout or 28)
+        return lastContact ~= nil and now()-lastContact <= (settings.onlineTimeout or 110)
     end
 
     function client.getSnapshot()
@@ -202,7 +210,9 @@ function module.new(network, initialDevice, config, cachePath)
     function client.getStatus()
         return {
             coreAddress = settings.coreAddress,
-            online = client.isCoreOnline(),
+            online = client.isCoreOnline(), saves=saves,
+            heartbeatAge=lastContact and now()-lastContact,
+            snapshotAge=lastSnapshotClock and now()-lastSnapshotClock,
             devices = #(cache.devices or {}),
             towers = #(cache.towers or {}),
             receivedDay = cache.receivedDay,

@@ -4,7 +4,7 @@
 -- Endpoints never send application data directly to another endpoint.
 -- They register with a tower and send all DATA/ACK frames through it.
 -- Towers discover neighbours, flood link-state advertisements, calculate
--- routes, and fall back to controlled flooding when a route is unknown.
+-- routes, and wait for convergence when a route is unknown.
 
 local module = {}
 
@@ -79,7 +79,15 @@ function module.new(options)
         .. "-"
         .. tostring(math.random(100000, 999999))
 
+    local generation, attachment = 0, nil
+    local announced, due, phase = -1, nil, 0
+    if config.stagger then
+        phase = os.getComputerID() % math.max(1,math.floor(config.beaconInterval))
+        lastBeacon = now() - config.beaconInterval + phase
+        lastLSA = now() - config.lsaInterval + phase + 2
+    end
     local counters = {
+        modemEvents=0, duplicates=0, highWater=0, unreachable=0, ticks=0, lsas=0,
         framesSent = 0,
         framesReceived = 0,
         framesForwarded = 0,
@@ -100,22 +108,14 @@ function module.new(options)
         return role == "ROUTER"
     end
 
-    local function pruneMap(map, timeout)
-        local currentTime = now()
-        local expiredKeys = {}
-
-        -- Lua 5.1 must not have keys removed while pairs() is iterating.
-        for key, record in pairs(map) do
-            local timestamp = type(record) == "table" and record.time or record
-
-            if currentTime - (tonumber(timestamp) or 0) > timeout then
-                expiredKeys[#expiredKeys + 1] = key
-            end
-        end
-
-        for _, key in ipairs(expiredKeys) do
-            map[key] = nil
-        end
+    -- Fixed rings bound memory and make expiry proportional to traffic leaving the window.
+    local rings = {[seenFrames]={}, [deliveredPackets]={}}
+    local function remember(map,id)
+        local ring=rings[map]
+        local slot=(ring.next or 0)%2048+1
+        if ring[slot] then map[ring[slot]]=nil end
+        ring[slot],ring.next= id,slot
+        map[id]=now()+config.seenTimeout
     end
 
     local function ensureModem(force)
@@ -241,6 +241,8 @@ function module.new(options)
             end
         end
 
+        local incumbent=towerCandidates[selectedTower]
+        if incumbent and bestAddress and bestDistance >= incumbent.distance*0.9 then return selectedTower end
         selectedTower = bestAddress
         return selectedTower
     end
@@ -253,7 +255,8 @@ function module.new(options)
                 return nextHop
             end
 
-            return "TOWERS"
+            counters.unreachable=counters.unreachable+1
+            return nil
         end
 
         return selectTower()
@@ -263,7 +266,7 @@ function module.new(options)
         local nextHop = chooseNextHop(destination)
 
         if not nextHop then
-            return nil, "No tower is available"
+            return nil, isTower() and "Unreachable destination" or "No tower is available"
         end
 
         return frameLibrary.new(kind, {
@@ -280,13 +283,15 @@ function module.new(options)
         local serviceHandlers = handlers[packet.service] or {}
 
         for _, handler in ipairs(serviceHandlers) do
-            local completed = pcall(handler, packet, metadata)
+            local completed, accepted = pcall(handler, packet, metadata)
 
-            if not completed then
+            if not completed or accepted == false then
                 counters.framesDropped = counters.framesDropped + 1
+                return false
             end
         end
 
+        if #serviceHandlers==0 then return false end
         counters.packetsDelivered = counters.packetsDelivered + 1
 
         if os.queueEvent then
@@ -320,7 +325,9 @@ function module.new(options)
         if nextHop then
             forwarded.nextHop = nextHop
         else
-            forwarded.nextHop = "TOWERS"
+            counters.unreachable=counters.unreachable+1
+            counters.framesDropped=counters.framesDropped+1
+            return false,"No route"
         end
 
         local sent, reason = sendRaw(forwarded)
@@ -353,9 +360,7 @@ function module.new(options)
             return false, reason
         end
 
-        seenFrames[acknowledgement.id] = {
-            time = now()
-        }
+        remember(seenFrames,acknowledgement.id)
 
         return sendRaw(acknowledgement)
     end
@@ -369,21 +374,17 @@ function module.new(options)
             return false, reason
         end
 
-        if deliveredPackets[packet.id] then
+        if packet.source~=frame.origin or packet.destination~=device.address then return false end
+        if (deliveredPackets[packet.id] or -1)>now() then
+            counters.duplicates=counters.duplicates+1
             sendAcknowledgement(packet)
             return true, "duplicate"
         end
 
-        deliveredPackets[packet.id] = {
-            time = now()
-        }
-
-        dispatchPacket(packet, {
-            previousHop = frame.previousHop,
-            distance = distance,
-            frameId = frame.id
-        })
-
+        if dispatchPacket(packet, {
+            previousHop=frame.previousHop, distance=distance, frameId=frame.id
+        })==false then return false end
+        remember(deliveredPackets,packet.id)
         sendAcknowledgement(packet)
         return true
     end
@@ -399,7 +400,7 @@ function module.new(options)
         local packetId = tostring(payload.ackId)
         local item = pending[packetId]
 
-        if item then
+        if item and frame.origin==item.packet.destination then
             pending[packetId] = nil
             counters.acknowledgements = counters.acknowledgements + 1
             notifyDelivery(packetId, "DELIVERED")
@@ -520,6 +521,7 @@ function module.new(options)
     end
 
     local function processFrame(frame, distance)
+        counters.modemEvents=counters.modemEvents+1
         local valid = frameLibrary.validate(frame)
 
         if not valid then
@@ -550,13 +552,12 @@ function module.new(options)
             return
         end
 
-        if seenFrames[frame.id] then
+        if (seenFrames[frame.id] or -1)>now() then
+            counters.duplicates=counters.duplicates+1
             return
         end
 
-        seenFrames[frame.id] = {
-            time = now()
-        }
+        remember(seenFrames,frame.id)
 
         if frame.kind == "LSA" then
             processLSA(frame)
@@ -609,6 +610,7 @@ function module.new(options)
             nextHop = tower,
             ttl = 2,
             payload = {
+                session = bootId, generation = generation,
                 type = device.type,
                 region = device.region,
                 friendlyName = device.friendlyName,
@@ -624,6 +626,7 @@ function module.new(options)
             return
         end
 
+        counters.lsas=counters.lsas+1
         lsaSequence = lsaSequence + 1
 
         local payload =
@@ -642,14 +645,13 @@ function module.new(options)
             payload = payload
         })
 
-        seenFrames[frame.id] = {
-            time = now()
-        }
+        remember(seenFrames,frame.id)
 
         sendRaw(frame)
     end
 
     local function transmitPending(item)
+        item.nextTry = now()+math.min(16,config.ackTimeout * 2^math.min(2,item.attempts)) + math.random()*0.8
         local frame, reason =
             makeRoutedFrame(
                 "DATA",
@@ -664,9 +666,7 @@ function module.new(options)
             return false, reason
         end
 
-        seenFrames[frame.id] = {
-            time = now()
-        }
+        remember(seenFrames,frame.id)
 
         local sent, sendReason = sendRaw(frame)
 
@@ -697,22 +697,21 @@ function module.new(options)
         local currentTime = now()
         local failedItems = {}
 
-        for packetId, item in pairs(pending) do
-            local due =
-                item.attempts == 0
-                or currentTime - (item.lastAttempt or 0) >= config.ackTimeout
-
-            if due then
-                if item.attempts >= config.maxRetries then
-                    failedItems[#failedItems + 1] = {
-                        packetId = packetId,
-                        reason = item.reason or "No acknowledgement received"
-                    }
-                else
-                    transmitPending(item)
-                end
+        local ready={}
+        for packetId,item in pairs(pending) do
+            if currentTime-item.queuedAt>=60 or (item.nextTry<=currentTime and item.attempts>=config.maxRetries) then
+                failedItems[#failedItems+1]={packetId=packetId, reason=item.reason or "Delivery timed out"}
+            elseif item.nextTry<=currentTime then
+                ready[#ready+1]=item
             end
         end
+        table.sort(ready,function(a,b)
+            local function score(item)
+                return item.packet.priority + math.floor((currentTime-item.nextTry)/2)
+            end
+            return score(a)>score(b)
+        end)
+        for i=1,math.min(#ready,12) do transmitPending(ready[i]) end
 
         -- Remove failed packets after the pairs() traversal has finished.
         for _, failed in ipairs(failedItems) do
@@ -755,6 +754,11 @@ function module.new(options)
             return false, "Destination is invalid"
         end
 
+        local depth=countMap(pending)
+        if depth>=128 or (depth>=112 and (optionsValue.priority or 0)<8) then
+            return false,"Outbound queue full"
+        end
+        counters.highWater=math.max(counters.highWater,depth+1)
         local packet = packetLibrary.new({
             source = device.address,
             destination = destination,
@@ -767,20 +771,20 @@ function module.new(options)
 
         pending[packet.id] = {
             packet = packet,
+            queuedAt = now(), nextTry = now(),
             attempts = 0,
             lastAttempt = 0,
             status = "QUEUED"
         }
 
-        transmitPending(pending[packet.id])
+        if depth<8 or packet.priority>=8 then transmitPending(pending[packet.id]) end
         return true, packet.id
     end
 
     function network.tick()
         ensureModem(false)
         routing.prune()
-        pruneMap(seenFrames, config.seenTimeout)
-        pruneMap(deliveredPackets, config.seenTimeout)
+        counters.ticks=counters.ticks+1
 
         if isTower() then
             if now() - lastBeacon >= config.beaconInterval then
@@ -788,13 +792,18 @@ function module.new(options)
                 sendBeacon()
             end
 
-            if now() - lastLSA >= config.lsaInterval then
-                lastLSA = now()
+            if routing.revision()~=announced and not due then
+                due=now()+2+(config.stagger and phase%4 or 0)
+            end
+            if now()-lastLSA>=config.lsaInterval or (due and now()>=due) then
+                lastLSA,announced,due=now(),routing.revision(),nil
                 sendLSA()
             end
         else
-            selectTower()
-
+            local chosen=selectTower()
+            if chosen~=attachment then
+                attachment,generation,lastRegistration=chosen,generation+1,-1000
+            end
             if now() - lastRegistration >= config.registrationInterval then
                 lastRegistration = now()
                 sendRegistration()
@@ -868,6 +877,7 @@ function module.new(options)
 
     function network.getStatus()
         local summary = routing.getSummary()
+        counters.routeBuilds=routing.builds()
 
         return {
             enabled = config.enabled ~= false,

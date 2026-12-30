@@ -80,7 +80,13 @@ function module.new(network, initialDevice, config, path)
     local store = loadStore(storePath)
     local running = false
     local deliveryPackets = {}
-    local lastSave = -1000
+    local lastSave = os.clock()
+    local dirty,version=true,0
+    local session=tostring(os.getComputerID()).."-"..tostring(math.random(100000,999999))
+    local function changed()
+        dirty=true
+        version=version+1
+    end
 
     local function now() return os.clock() end
     local function stamp()
@@ -111,6 +117,11 @@ function module.new(network, initialDevice, config, path)
     local function recordEvent(kind, message, source)
         local day, time = stamp()
 
+        changed()
+        if #store.events >= (settings.maxEvents or 300) then
+            store.stats.eventsSuppressed=(store.stats.eventsSuppressed or 0)+1
+            return
+        end
         store.events[#store.events + 1] = {
             day = day,
             time = time,
@@ -124,10 +135,14 @@ function module.new(network, initialDevice, config, path)
     end
 
     local function save(force)
-        if force or now() - lastSave >= 2 then
-            lastSave = now()
-            saveStore(store, storePath)
+        if force or (dirty and now()-lastSave>=20) then
+            lastSave=now()
+            local ok, saved=pcall(saveStore,store,storePath)
+            dirty=not (ok and saved)
+            if dirty then return false end
+            store.stats.saves=(store.stats.saves or 0)+1
         end
+        return true
     end
 
     local function recordHeartbeat(packet)
@@ -138,6 +153,12 @@ function module.new(network, initialDevice, config, path)
         local previous = store.devices[address]
         local wasOnline = previous and previous.online
         local day, time = stamp()
+        if wasOnline and previous.computerID and identity.computerID and previous.computerID~=identity.computerID then
+            recordEvent("CONFLICT","Address conflict "..address,address)
+            return false
+        end
+        if not previous or previous.selectedTower~=payload.selectedTower or previous.friendlyName~=(identity.friendlyName or "")
+            or previous.type~=identity.type or previous.version~=identity.version or previous.region~=identity.region then changed() end
         local entry = previous or {}
         entry.address = address
         entry.systemName = tostring(identity.systemName or entry.systemName or "")
@@ -227,9 +248,20 @@ function module.new(network, initialDevice, config, path)
         }
     end
 
-    local function sendSnapshot(destination)
-        store.stats.snapshots = store.stats.snapshots + 1
-        return network.send(destination, "CORE", "SNAPSHOT", snapshot(), { priority = 3 })
+    local function sendSnapshot(destination,request)
+        local revision=session..":"..version
+        if request and request.view=="directory" and request.revision==revision then
+            return network.send(destination,"CORE","UNCHANGED",{revision=revision})
+        end
+        store.stats.snapshots=store.stats.snapshots+1
+        local data
+        if request and request.view=="directory" then
+            data={devices=deviceArray(),revision=revision}
+        else
+            data=snapshot()
+            data.events=nil
+        end
+        return network.send(destination,"CORE","SNAPSHOT",data,{priority=3})
     end
 
     local function sendMailboxState(destination, messageId, state, reason)
@@ -369,9 +401,9 @@ function module.new(network, initialDevice, config, path)
 
     network.on("CORE", function(packet)
         if packet.type == "HEARTBEAT" then
-            recordHeartbeat(packet)
+            return recordHeartbeat(packet)
         elseif packet.type == "SNAPSHOT_REQUEST" then
-            sendSnapshot(packet.source)
+            return sendSnapshot(packet.source,packet.payload)
         elseif packet.type == "EVENT" then
             local payload = type(packet.payload) == "table" and packet.payload or {}
             recordEvent(payload.kind or "REMOTE", payload.message or "Remote event", packet.source)
@@ -431,12 +463,15 @@ function module.new(network, initialDevice, config, path)
     end
 
     local function attemptMailbox()
+        local budget=6
         for messageId, item in pairs(store.mailbox) do
+            if budget==0 then break end
             if item.state ~= "DELIVERED"
                 and not item.deliveryPacketId
                 and now() >= (item.nextAttempt or 0) then
                 local destination = store.devices[item.to]
                 if destination and destination.online then
+                    budget=budget-1
                     local sent, packetId = network.send(item.to, "MESSAGING", "MAILBOX_DELIVERY", {
                         messageId = item.id,
                         text = item.text,
@@ -477,7 +512,7 @@ function module.new(network, initialDevice, config, path)
         server.tick()
         local timer = os.startTimer(1)
         while running do
-            local event = { os.pullEvent() }
+            local event = { os.pullEvent("timer") }
             if event[1] == "timer" and event[2] == timer then
                 server.tick()
                 timer = os.startTimer(1)
