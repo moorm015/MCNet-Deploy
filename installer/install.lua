@@ -1,6 +1,80 @@
--- MCNet offline installer 2.0. tools/kit.py prefixes the trusted release index.
+-- RC1 online release pin. Generated offline kits supply their own index.
+local revision=revision or "8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
+local expected=expected or {
+    ["mcnet-manifest.lua"]=1776857180,
+    ["startup.lua"]=977032573,
+    ["kernel/boot.lua"]=2938623817,
+    ["kernel/app_manager.lua"]=3067138199,
+    ["services/ui/theme.lua"]=2815900975,
+    ["services/ui/layout.lua"]=3668767697,
+    ["services/ui/logos.lua"]=3244542183,
+    ["services/ui/ui.lua"]=2363292055,
+    ["services/ui/loading.lua"]=2234117233,
+    ["services/ui/menu.lua"]=3025617955,
+    ["services/system/settings.lua"]=798929581,
+    ["services/system/device_config.lua"]=2449603513,
+    ["services/system/diagnostics.lua"]=156705248,
+    ["applications/system/console.lua"]=3909578666,
+    ["applications/roles/generic.lua"]=2942792442,
+    ["services/system/store.lua"]=1444023656,
+    ["services/trains/interlocking.lua"]=1160466098,
+    ["tests/trains/interlocking_test.lua"]=4084642576,
+    ["services/trains/dispatch.lua"]=2237802753,
+    ["tests/trains/dispatch_test.lua"]=4197264668,
+    ["services/system/bench.lua"]=1540010843,
+    ["tests/system/bench_test.lua"]=3811590332,
+    ["services/system/profile.lua"]=2390820430,
+    ["services/communications/packet.lua"]=1658935540,
+    ["services/communications/frame.lua"]=1191960889,
+    ["services/communications/network_config.lua"]=267398996,
+    ["services/communications/routing.lua"]=2722209182,
+    ["services/communications/network.lua"]=2875954256,
+    ["services/communications/core_config.lua"]=1488385873,
+    ["services/communications/contacts.lua"]=272782963,
+    ["services/communications/messaging.lua"]=1838956282,
+    ["drivers/modem.lua"]=4181863864,
+    ["services/communications/core_client.lua"]=477770531,
+    ["services/communications/core_server.lua"]=568445118,
+    ["services/archive/archive_manager.lua"]=2854601373,
+    ["applications/roles/server.lua"]=1543317715,
+    ["services/system/idle_manager.lua"]=2582086106,
+    ["applications/roles/pda.lua"]=348731516,
+    ["applications/roles/tower.lua"]=817960943,
+    ["services/system/display_config.lua"]=4284688366,
+    ["services/ui/pixel.lua"]=792271528,
+    ["services/trains/rail_config.lua"]=3220308629,
+    ["services/trains/network_map.lua"]=2675715131,
+    ["services/trains/line_map.lua"]=2827170512,
+    ["services/trains/banner.lua"]=1286743911,
+    ["services/trains/timetable.lua"]=4013630844,
+    ["applications/roles/display.lua"]=423538576,
+    ["services/trains/station_config.lua"]=3404315392,
+    ["services/trains/platform_controller.lua"]=703508235,
+    ["services/trains/station_controller.lua"]=895885629,
+    ["services/trains/block_controller.lua"]=3904111954,
+    ["services/trains/infrastructure.lua"]=983856652,
+    ["applications/roles/station.lua"]=3368999933,
+    ["applications/roles/archive_reader.lua"]=2718001009,
+    ["tests/communications/packet_test.lua"]=252821191,
+    ["tests/communications/frame_test.lua"]=2114192917,
+    ["tests/communications/routing_test.lua"]=1230870526,
+    ["tests/communications/messaging_test.lua"]=2526651900,
+    ["tests/communications/network_test.lua"]=2250528405,
+    ["tests/communications/mesh_test.lua"]=2666584804,
+    ["tests/communications/core_services_test.lua"]=3700828987,
+    ["tests/communications/contacts_test.lua"]=3806820413,
+    ["tests/trains/platform_controller_test.lua"]=2888437996,
+    ["tests/trains/station_controller_test.lua"]=1268215883,
+    ["tests/trains/block_controller_test.lua"]=2230626169,
+    ["tests/trains/infrastructure_test.lua"]=2268388705,
+    ["tests/drivers/modem_test.lua"]=3722592447,
+    ["tests/system/device_config_test.lua"]=3560381602,
+    ["tests/system/display_config_test.lua"]=1408041147,
+    ["tests/ui/layout_test.lua"]=2551083385,
+}
 local root, command, proposed = ...
-assert(expected and revision and root, "Run the pinned kit bootstrap with its directory")
+local online = root==nil
+local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..revision.."/"
 local DEVICE_CONFIG = ".mcnet/device.lua"
 local state = ".mcnet/install_state.lua"
 local work = ".mcnet-update/"
@@ -31,11 +105,11 @@ local function move(p,q)
     fs.move(p,q)
 end
 local function checked(name)
-    local path=fs.combine(root,name)
+    local path=not online and fs.combine(root,name)
     local s
-    if fs.exists(path) then s=readFile(path)
+    if path and fs.exists(path) then s=readFile(path)
     else
-        local url=readFile(fs.combine(root,"source.url")):match("^%s*(%S+)%s*$")
+        local url=online and base or readFile(fs.combine(root,"source.url")):match("^%s*(%S+)%s*$")
         assert(url and url:match("^https?://") and url:sub(-1)=="/","Invalid kit URL")
         assert(http and http.get,"HTTP unavailable")
         local response=assert(http.get(url..name),"Kit download failed "..name)
