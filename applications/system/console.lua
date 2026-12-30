@@ -59,9 +59,31 @@ function application.run(context)
     local function runInstaller(title,proposed)
         ui.restoreNative()
         print(title or "Install MCNet")
-        print("Trusted pinned kit directory (blank cancels)")
+        print("Enter for GitHub, kit directory or Q to cancel")
+        if fs.exists(".mcnet-update/previous") then
+            print("Type ACCEPT to retire the previous backup first.")
+        end
         local root = read()
-        if root == "" then return false, "Cancelled" end
+        if root:lower()=="q" then return false,"Cancelled" end
+        if root=="" or root=="ACCEPT" then
+            if not http or not http.get then print("HTTP unavailable") return false end
+            local response,why=http.get("https://raw.githubusercontent.com/moorm015/MCNet-Deploy/main/installer/install.lua")
+            if not response then print(tostring(why)) return false end
+            local contents=response.readAll()
+            response.close()
+            local installer,err=loadstring(contents,"@installer/install.lua")
+            if not installer then print(tostring(err)) return false end
+            if root=="ACCEPT" then
+                if not ui.askYesNo("Remove the previous code backup?") then return false end
+                local ok,reason=pcall(installer,nil,"accept")
+                if not ok then print(tostring(reason)) return false end
+                ui.pause("Accepted. Run update again to install.")
+                return nil,"accepted"
+            end
+            local ok,reason=pcall(installer,nil,proposed and "role" or nil,proposed)
+            if not ok then print(tostring(reason)) end
+            return ok,reason
+        end
         local path = fs.combine(root, "bootstrap")
         if not fs.exists(path) then return false, "Missing bootstrap" end
         if proposed then return os.run(getfenv(),path,root,"role",proposed) end
@@ -74,6 +96,7 @@ function application.run(context)
                 "Install or update MCNet"
             )
 
+        if completed==nil then return end
         if completed then
             print("")
             print("Update complete. Rebooting...")
@@ -174,7 +197,9 @@ function application.run(context)
         end
 
         if current.type~=proposed.type then
-            if not runInstaller("Sync "..proposed.type,proposed) then
+            local synced=runInstaller("Sync "..proposed.type,proposed)
+            if synced==nil then return end
+            if not synced then
                 print("Sync stopped. Check kit, space and rollback status.")
                 ui.pause()
                 ui.configure(settings)
