@@ -1,5 +1,5 @@
 -- MCNet root boot kernel
--- Version 0.11.0-rc2
+-- Version 0.11.0-rc3
 -- Modular-installation ready.
 --
 -- Shared MCNet services are loaded on every configured device. Role-specific
@@ -12,7 +12,7 @@
 -- This kernel never deletes them. A future role-package change may remove old
 -- role CODE while retaining its saved configuration for later reuse.
 
-local VERSION = "0.11.0-rc2"
+local VERSION = "0.11.0-rc3"
 local PROTOCOL = 1
 
 

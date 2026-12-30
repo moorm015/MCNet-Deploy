@@ -61,7 +61,8 @@ function application.run(context)
         print(title or "Install MCNet")
         print("Enter for GitHub, kit directory or Q to cancel")
         if fs.exists(".mcnet-update/previous") then
-            print("Type ACCEPT to retire the previous backup first.")
+            print(proposed and "ACCEPT retires the backup and syncs this role."
+                or "Type ACCEPT to retire the previous backup first.")
         end
         local root = read()
         if root:lower()=="q" then return false,"Cancelled" end
@@ -71,14 +72,22 @@ function application.run(context)
             if not response then print(tostring(why)) return false end
             local contents=response.readAll()
             response.close()
+            if type(contents)~="string" or not contents:match("%-%- MCNet loader complete%s*$") then
+                print("Incomplete installer. Keep the current installation and retry.")
+                return false
+            end
             local installer,err=loadstring(contents,"@installer/install.lua")
             if not installer then print(tostring(err)) return false end
             if root=="ACCEPT" then
                 if not ui.askYesNo("Remove the previous code backup?") then return false end
                 local ok,reason=pcall(installer,nil,"accept")
                 if not ok then print(tostring(reason)) return false end
-                ui.pause("Accepted. Run update again to install.")
-                return nil,"accepted"
+                -- Configuration lives in proposed until role activation. Returning
+                -- here used to discard it and a later sync installed DEFAULT.
+                if not proposed then
+                    ui.pause("Accepted. Run update again to install.")
+                    return nil,"accepted"
+                end
             end
             local ok,reason=pcall(installer,nil,proposed and "role" or nil,proposed)
             if not ok then print(tostring(reason)) end
@@ -137,6 +146,15 @@ function application.run(context)
         ui.restoreNative()
 
         local current = getDevice()
+        local path=deviceModule.getPath()
+        if fs.exists(path) then
+            local ok,saved=pcall(dofile,path)
+            if not ok or type(saved)~="table" or (saved.computerID and saved.computerID~=os.getComputerID()) then
+                print("Check the existing device.lua and computer ID before configuring.")
+                ui.pause()
+                return
+            end
+        end
         local selectedType = chooseValue("Select device type", deviceModule.getTypes(false), current.type)
         if not selectedType then
             return
@@ -200,7 +218,7 @@ function application.run(context)
             local synced=runInstaller("Sync "..proposed.type,proposed)
             if synced==nil then return end
             if not synced then
-                print("Sync stopped. Check kit, space and rollback status.")
+                print("Sync stopped. Proposed identity was not saved. Check space and backup status before retrying.")
                 ui.pause()
                 ui.configure(settings)
                 return
@@ -208,6 +226,14 @@ function application.run(context)
         else
             local ok,why=dofile("services/system/store.lua").save(deviceModule.getPath(),proposed)
             if not ok then print(why) ui.pause() return end
+        end
+        local verified=getDevice()
+        for _,key in ipairs({"type","address","systemName","friendlyName","owner","region","status","computerID"}) do
+            if verified[key]~=proposed[key] then
+                print("Identity verification failed: "..key..". Check device.lua and the backup.")
+                ui.pause()
+                return
+            end
         end
         if os.setComputerLabel then os.setComputerLabel(proposed.systemName) end
         print("Identity saved. Restarting services.")

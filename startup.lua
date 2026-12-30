@@ -24,7 +24,9 @@ local failures = 0
 
 while true do
     if fs.exists(".mcnet-update/active") then
-        print("Interrupted MCNet update. Run kit bootstrap with rollback.")
+        print("Interrupted MCNet update.")
+        print(fs.exists(".mcnet-update/recover") and ".mcnet-update/recover rollback"
+            or "Run kit bootstrap with rollback.")
         return
     end
     print("MCNet - press R for CraftOS recovery")
