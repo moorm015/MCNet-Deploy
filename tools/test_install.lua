@@ -21,7 +21,7 @@ mockDisk[".mcnet/messages.lua"]="untouched"
 local env={}
 for k,v in pairs(_G) do env[k]=v end
 env._G=env
-local pin="8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
+local pin="d168c4238d4bf1fa9c870e930cb829c0e3b51d57"
 local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
 -- Both 1.75 text readers join lines without the final line terminator.
 local function readAll(s) return (s:gsub("\r\n","\n"):gsub("\n$","")) end

@@ -2,7 +2,7 @@ local root, command, proposed = ...
 local online = root==nil
 -- Only generated kits prepend these locals. On CraftOS 1.7 the legacy
 -- console can leave _G indexing itself, so never probe them online.
-local revision=not online and revision or "8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
+local revision=not online and revision or "d168c4238d4bf1fa9c870e930cb829c0e3b51d57"
 local expected=not online and expected or {
     ["mcnet-manifest.lua"]=1776857180,
     ["startup.lua"]=977032573,
@@ -19,7 +19,7 @@ local expected=not online and expected or {
     ["services/system/diagnostics.lua"]=156705248,
     ["applications/system/console.lua"]=3909578666,
     ["applications/roles/generic.lua"]=2942792442,
-    ["services/system/store.lua"]=1444023656,
+    ["services/system/store.lua"]=3900672374,
     ["services/trains/interlocking.lua"]=1160466098,
     ["tests/trains/interlocking_test.lua"]=4084642576,
     ["services/trains/dispatch.lua"]=2237802753,
