@@ -530,6 +530,8 @@ function application.run(context)
     end
 
     local tests = {
+        {label="Power freight access",compactLabel="Power freight access",path="tests/system/bench_test.lua"},
+        {label="Dispatch and VIP",compactLabel="Dispatch and VIP",path="tests/trains/dispatch_test.lua"},
         {label="Local interlocking",compactLabel="Local interlocking",path="tests/trains/interlocking_test.lua"},
         {label="Block controller tests", compactLabel="Block", path="tests/trains/block_controller_test.lua"},
         {label="Infrastructure tests", compactLabel="Survey", path="tests/trains/infrastructure_test.lua"},

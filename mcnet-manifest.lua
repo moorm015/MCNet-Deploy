@@ -283,6 +283,10 @@ return {
         { source = "services/system/store.lua", destination = "services/system/store.lua", packages = "CORE" },
         { source = "services/trains/interlocking.lua", destination = "services/trains/interlocking.lua", packages = "TESTS" },
         { source = "tests/trains/interlocking_test.lua", destination = "tests/trains/interlocking_test.lua", packages = "TESTS" },
+        { source = "services/trains/dispatch.lua", destination = "services/trains/dispatch.lua", packages = "TESTS" },
+        { source = "tests/trains/dispatch_test.lua", destination = "tests/trains/dispatch_test.lua", packages = "TESTS" },
+        { source = "services/system/bench.lua", destination = "services/system/bench.lua", packages = "TESTS" },
+        { source = "tests/system/bench_test.lua", destination = "tests/system/bench_test.lua", packages = "TESTS" },
         -- NETWORK
 
         -- Shared routed-network and messaging runtime used by every role.

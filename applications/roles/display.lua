@@ -2595,10 +2595,9 @@ function application.run(context)
 
         clearMonitor(
 
-            station.shortName
+            "TEST "..textutils.formatTime(os.time(),true).." "..(station.shortName
 
-                or station.name
-
+                or station.name)
         )
 
         line(
@@ -2685,7 +2684,7 @@ function application.run(context)
 
                     )
 
-                    .. "m"
+                    .. " game min"
 
                 )
 
@@ -2789,12 +2788,11 @@ function application.run(context)
 
         clearMonitor(
 
-            station.shortName
+            "TEST "..textutils.formatTime(os.time(),true).." "..(station.shortName
 
                 .. " "
 
-                .. platform
-
+                .. platform)
         )
 
         local departures =
@@ -2913,7 +2911,7 @@ function application.run(context)
 
                 )
 
-                .. " minutes"
+                .. " game minutes"
 
             )
 
