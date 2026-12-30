@@ -98,6 +98,7 @@ local sharedRequiredFiles = {
     "services/ui/menu.lua",
 
     "services/system/store.lua",
+    "services/system/profile.lua",
     "services/system/settings.lua",
     "services/system/device_config.lua",
     "services/system/diagnostics.lua",
@@ -670,7 +671,7 @@ if coreServer then
         )
 end
 
-if coreClient then
+if coreClient and networkConfig.enabled ~= false then
     tasks[#tasks + 1] =
         guardedTask(
             "Core client",

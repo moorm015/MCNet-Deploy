@@ -57,6 +57,10 @@ function module.new(network, initialDevice, config, cachePath)
     local interval = settings.heartbeatInterval or 30
     local phase=os.getComputerID()%math.min(25,interval)
     local running = false
+    local monitorData=device.type=="DISPLAY"
+    function client.setMonitorData(needed)
+        monitorData=needed==true
+    end
     local lastHeartbeat=os.clock()-interval+phase+3
     local lastSnapshotRequest=os.clock()-(settings.snapshotInterval or 60)+phase+12
     local lastSnapshotClock = nil
@@ -112,9 +116,9 @@ function module.new(network, initialDevice, config, cachePath)
     end
 
     network.on("CORE", function(packet)
-        if packet.source~=settings.coreAddress or device.type=="TOWER" then return end
+        if packet.source~=settings.coreAddress or device.type=="TOWER" then return false end
         if packet.type=="UNCHANGED" then lastSnapshotClock=now() return end
-        if packet.type ~= "SNAPSHOT" or type(packet.payload) ~= "table" then return end
+        if packet.type ~= "SNAPSHOT" or type(packet.payload) ~= "table" then return false end
         revision=packet.payload.revision
         cache = normaliseCache(deepCopy(packet.payload))
         cache.receivedDay = os.day and os.day() or 0
@@ -139,7 +143,7 @@ function module.new(network, initialDevice, config, cachePath)
             lastHeartbeat = current
             sendHeartbeat()
         end
-        if (device.type=="PDA" or device.type=="DISPLAY") and (force or current-lastSnapshotRequest>=(settings.snapshotInterval or 60)) then
+        if (device.type=="PDA" or monitorData) and (force or current-lastSnapshotRequest>=(settings.snapshotInterval or 60)) then
             lastSnapshotRequest = current
             requestSnapshot()
         end

@@ -4081,6 +4081,13 @@ function application.run(context)
     end
 
     local function runWall()
+        if coreClient and coreClient.setMonitorData then
+            local need=false
+            for _,profile in pairs(config.screens or {}) do
+                if profile.dashboard:match("^communications%.") then need=true end
+            end
+            coreClient.setMonitorData(need)
+        end
 
         local count =
 

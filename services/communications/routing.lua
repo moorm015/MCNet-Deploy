@@ -186,6 +186,7 @@ function module.new(selfAddress, config)
             return false, "LSA is not newer"
         end
 
+        if current and current.previousBoot==bootId then return false,"Retired session" end
         local links, endpoints = payload.neighbours or {}, payload.endpoints or {}
         if type(links) ~= "table" or type(endpoints) ~= "table" or #links>512 or #endpoints>512 then return false end
         local signature = {bootId}
@@ -211,6 +212,7 @@ function module.new(selfAddress, config)
         end
         lsdb[origin] = {
             key=key, linked=linked,
+            previousBoot=current and (current.bootId~=bootId and current.bootId or current.previousBoot),
             origin = origin,
             bootId = bootId,
             sequence = sequence,

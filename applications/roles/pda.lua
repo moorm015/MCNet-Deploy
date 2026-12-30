@@ -51,13 +51,16 @@ function application.run(context)
         end
 
         local options = {}
+        local health=coreClient.getStatus()
+        local stale=not health.online or not health.snapshotAge or health.snapshotAge>120
+        if stale then coreClient.requestSnapshot() end
         local ownAddress = getDevice().address
         for _, entry in ipairs(coreClient.getDirectory()) do
             if entry.address ~= ownAddress then
                 local item = entry
                 local name = item.friendlyName ~= "" and item.friendlyName or item.address
                 table.insert(options, {
-                    label = name .. "  " .. (item.online and "ONLINE" or "OFFLINE"),
+                    label = name .. "  " .. (stale and "CACHED" or item.online and "ONLINE" or "OFFLINE"),
                     compactLabel = name,
                     description = item.address .. " | " .. tostring(item.type or "DEVICE"),
                     address = item.address

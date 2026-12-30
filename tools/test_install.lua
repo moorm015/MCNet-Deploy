@@ -34,10 +34,45 @@ for role in pairs(manifest.packages.roles) do
     assert(state.version==manifest.version and state.role==role)
     for _,p in ipairs(state.installedFiles) do assert(fs.exists(p),p) end
     assert(fs.exists("services/communications/core_client.lua")==(role~="SERVER"))
+    -- Run the installed kernel and real role to its first wait using only the selected files.
+    local id=role=="DEFAULT" and "COMPUTER" or role
+    mockDisk[".mcnet/device.lua"]="return {type='"..id.."',address='MC-7',systemName='Fixture'}"
+    mockDisk[".mcnet/settings.lua"]="return {bootTarget='role'}"
+    mockDisk[".mcnet/messages.lua"]="return {}"
+    local reached=false
+    local function noop() end
+    term=setmetatable({getSize=function() return 51,19 end,isColor=function() return true end},
+        {__index=function() return noop end})
+    write=noop
+    os.pullEvent=function() reached=true error("input wait") end
+    os.getComputerLabel=function() return "Fixture" end
+    peripheral={getNames=function() return {} end,getType=noop}
+    redstone={setBundledOutput=noop,getBundledInput=function() return 0 end}
+    fs.list=function() return {} end
+    fs.getSize=function() return 0 end
+    disk={isPresent=function() return false end}
+    parallel={waitForAny=function(app,...) app() end}
+    local output=""
+    print=function(x) output=output.." "..tostring(x) end
+    local _,reason=pcall(dofile,"kernel/boot.lua")
+    assert(reached,role.." "..tostring(reason).." "..output)
+    mockDisk[".mcnet/messages.lua"]="untouched"
     assert(not pcall(boot,"kit"))
     boot("kit","rollback")
     assert(mockDisk.startup=="old" and mockDisk[".mcnet/messages.lua"]=="untouched")
 end
+local prior=mockDisk[".mcnet/device.lua"]
+boot("kit","role",{type="TOWER",address="TWR-001",computerID=7})
+assert(dofile(".mcnet/device.lua").type=="TOWER" and fs.exists("applications/roles/tower.lua"))
+boot("kit","rollback")
+assert(mockDisk[".mcnet/device.lua"]==prior)
+local missing=mockDisk[bad]
+mockDisk[bad]=nil
+mockDisk["kit/source.url"]="http://test.invalid/kit/"
+http={get=function(url)
+    assert(url=="http://test.invalid/kit/kernel/boot.lua")
+    return {readAll=function() return missing end,close=function() end}
+end}
 boot("kit")
 boot("kit","accept")
 assert(not fs.exists(".mcnet-update/previous"))

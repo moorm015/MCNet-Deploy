@@ -1,5 +1,5 @@
 -- MCNet offline installer 2.0. tools/kit.py prefixes the trusted release index.
-local root, command = ...
+local root, command, proposed = ...
 assert(expected and revision and root, "Run the pinned kit bootstrap with its directory")
 local DEVICE_CONFIG = ".mcnet/device.lua"
 local state = ".mcnet/install_state.lua"
@@ -31,7 +31,18 @@ local function move(p,q)
     fs.move(p,q)
 end
 local function checked(name)
-    local s=readFile(fs.combine(root,name)):gsub("\r\n","\n")
+    local path=fs.combine(root,name)
+    local s
+    if fs.exists(path) then s=readFile(path)
+    else
+        local url=readFile(fs.combine(root,"source.url")):match("^%s*(%S+)%s*$")
+        assert(url and url:match("^https?://") and url:sub(-1)=="/","Invalid kit URL")
+        assert(http and http.get,"HTTP unavailable")
+        local response=assert(http.get(url..name),"Kit download failed "..name)
+        s=response.readAll()
+        response.close()
+    end
+    s=s:gsub("\r\n","\n")
     local a,b=1,0
     for i=1,#s do
         a=(a+s:byte(i))%65521
@@ -51,7 +62,7 @@ local function rollback()
     for i=#files,1,-1 do
         local entry=files[i]
         local p=entry.path
-        assert(p==state or safePath(p))
+        assert(p==state or p==DEVICE_CONFIG or safePath(p))
         local old=work.."old/"..p
         if fs.exists(old) or not entry.had then
             if fs.exists(p) then fs.delete(p) end
@@ -59,18 +70,22 @@ local function rollback()
         end
     end
     fs.delete(active)
+    if os.setComputerLabel and fs.exists(DEVICE_CONFIG) then
+        local d=dofile(DEVICE_CONFIG)
+        if d.systemName then os.setComputerLabel(d.systemName) end
+    end
     print("Code restored. Check saved device role before reboot.")
 end
 if command=="rollback" then rollback() return end
 assert(not fs.exists(active),"Interrupted install. Use rollback first.")
 if command=="accept" then
-    assert(fs.exists(previous),"No completed update")
+    assert(fs.exists(previous) and readFile(work.."owner")=="MCNET2","No completed update")
     fs.delete(".mcnet-update")
     print("Previous code backup released")
     return
 end
 assert(not fs.exists(previous),"Check previous install, then accept or rollback")
-assert(command==nil,"Unknown operation")
+assert(command==nil or (command=="role" and type(proposed)=="table"),"Unknown operation")
 local function loadDeviceRole()
     if not fs.exists(DEVICE_CONFIG) then
         return nil
@@ -224,11 +239,19 @@ if fs.exists(DEVICE_CONFIG) then
     local ok,d=pcall(dofile,DEVICE_CONFIG)
     assert(ok and type(d)=="table" and type(d.type)=="string","Repair identity first")
 end
+if command=="role" then
+    assert(proposed.type and proposed.address and proposed.computerID==os.getComputerID(),"Invalid proposed role")
+    role=proposed.type
+end
 local packages=selectedPackages(manifest,role)
 local files,unused,why=selectFiles(manifest,packages)
 assert(files,why)
 print("MCNet "..manifest.version.." "..revision:sub(1,12).." "..(role or "DEFAULT"))
 local changes,installed={},{}
+local marker=work.."owner"
+assert(not fs.exists(".mcnet-update") or (fs.exists(marker) and readFile(marker)=="MCNET2"),
+    "Unrecognised update directory")
+write(marker,"MCNET2")
 local function stage(p,data)
     assert(not fs.isDir(p),"Unexpected directory "..p)
     local new=work.."new/"..p
@@ -247,6 +270,7 @@ end
 for _,p in ipairs(manifest.remove or {}) do
     if safePath(p) and fs.exists(p) then stage(p) end
 end
+if command=="role" then stage(DEVICE_CONFIG,"return "..textutils.serialize(proposed)) end
 stage(state,"return "..textutils.serialize({
     name=manifest.name,version=manifest.version,protocol=manifest.protocol,
     revision=revision,entrypoint=manifest.entrypoint,files=#files,installedFiles=installed,

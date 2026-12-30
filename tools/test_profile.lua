@@ -1,0 +1,11 @@
+local p=dofile("services/system/profile.lua")
+local store=dofile("services/system/store.lua")
+local n,c=".mcnet/network.lua",".mcnet/core.lua"
+store.save(n,{channel=4567,preferredTower="WEST",lsaInterval=8})
+store.save(c,{coreAddress="HQ",heartbeatInterval=8})
+p.apply(false)
+assert(p.hasBackup() and not pcall(p.apply,false))
+assert(store.read(n).channel==4567 and store.read(n).preferredTower=="WEST")
+assert(store.read(c).coreAddress=="HQ" and store.read(c).heartbeatInterval==30)
+p.apply(true)
+assert(not p.hasBackup() and store.read(n).lsaInterval==8 and store.read(c).heartbeatInterval==8)

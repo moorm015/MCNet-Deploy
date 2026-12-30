@@ -56,7 +56,7 @@ function application.run(context)
         return true
     end
 
-    local function runInstaller(title)
+    local function runInstaller(title,proposed)
         ui.restoreNative()
         print(title or "Install MCNet")
         print("Trusted pinned kit directory (blank cancels)")
@@ -64,7 +64,8 @@ function application.run(context)
         if root == "" then return false, "Cancelled" end
         local path = fs.combine(root, "bootstrap")
         if not fs.exists(path) then return false, "Missing bootstrap" end
-        return os.run(getfenv(), path, root), "Check kit and storage"
+        if proposed then return os.run(getfenv(),path,root,"role",proposed) end
+        return os.run(getfenv(),path,root)
     end
 
     local function installOrUpdate()
@@ -172,161 +173,21 @@ function application.run(context)
             return
         end
 
-        local saved, saveReason = deviceModule.save(proposed, nil, VERSION, PROTOCOL)
-        if not saved then
-            print("")
-            print("Could not save configuration:")
-            print(tostring(saveReason))
-            ui.pause()
-            return
-        end
-
-        local oldType =
-            string.upper(
-                tostring(
-                    current.type
-                    or "UNKNOWN"
-                )
-            )
-
-        local newType =
-            string.upper(
-                tostring(
-                    proposed.type
-                    or "UNKNOWN"
-                )
-            )
-
-        local roleChanged =
-            oldType ~= newType
-
-        if os.setComputerLabel then
-            os.setComputerLabel(proposed.systemName)
-        end
-
-        if roleChanged then
-            print("")
-            print(
-                "Device role changed:"
-            )
-            print(
-                oldType
-                .. " -> "
-                .. newType
-            )
-            print("")
-            print(
-                "MCNet will now sync the files required for "
-                .. newType
-                .. "."
-            )
-            print(
-                "Saved .mcnet configuration will be kept."
-            )
-            sleep(0.5)
-
-            local synced, syncReason =
-                runInstaller(
-                    "Syncing "
-                    .. newType
-                    .. " package"
-                )
-
-            if synced then
-                print("")
-                print(
-                    "Role package synchronised."
-                )
-                print(
-                    "Rebooting into "
-                    .. newType
-                    .. "..."
-                )
-                sleep(1)
-                os.reboot()
+        if current.type~=proposed.type then
+            if not runInstaller("Sync "..proposed.type,proposed) then
+                print("Sync stopped. Check kit, space and rollback status.")
+                ui.pause()
+                ui.configure(settings)
+                return
             end
-
-            -- The package sync did not complete. Restore the previous device
-            -- identity so an accidental reboot still boots the old role whose
-            -- files are known to be present. The installer removes obsolete
-            -- role code only after a successful modular install.
-            local restored, restoreReason =
-                deviceModule.save(
-                    current,
-                    nil,
-                    VERSION,
-                    PROTOCOL
-                )
-
-            if restored
-                and os.setComputerLabel then
-
-                os.setComputerLabel(
-                    current.systemName
-                )
-            end
-
-            ui.configure(settings)
-            ui.drawHeader(
-                "Role change cancelled",
-                getDevice(),
-                VERSION
-            )
-            print("")
-
-            if restored then
-                print(
-                    "Package sync failed, so the previous role was restored."
-                )
-                print("")
-                print(
-                    "Role: "
-                    .. oldType
-                )
-            else
-                print(
-                    "Package sync failed AND the previous role could not be restored."
-                )
-                print("")
-                print(
-                    tostring(
-                        restoreReason
-                        or syncReason
-                        or "Unknown error"
-                    )
-                )
-                print("")
-                print(
-                    "Do not reboot until MCNet is repaired."
-                )
-            end
-
-            ui.pause()
-            ui.configure(settings)
-            return
+        else
+            local ok,why=dofile("services/system/store.lua").save(deviceModule.getPath(),proposed)
+            if not ok then print(why) ui.pause() return end
         end
-
-        -- No role change: the currently running services can safely accept
-        -- the updated address/name immediately.
-        if context.network then
-            context.network.setDevice(proposed)
-        end
-
-        if context.messaging then
-            context.messaging.setDevice(proposed)
-        end
-
-        if context.coreClient then
-            context.coreClient.setDevice(proposed)
-        end
-
-        print("")
-        print(
-            proposed.address
-            .. " is now configured."
-        )
-        ui.pause()
-        ui.configure(settings)
+        if os.setComputerLabel then os.setComputerLabel(proposed.systemName) end
+        print("Identity saved. Restarting services.")
+        sleep(1)
+        os.reboot()
     end
 
     local function deviceInformation()
@@ -697,7 +558,7 @@ function application.run(context)
                 {
                     label = "Run built-in diagnostics",
                     compactLabel = "Built-in checks",
-                    description = "Check storage, internet, core files, identity, modem, display and MCNet network.",
+                    description = "Check storage, release, core files, identity, modem, display and MCNet network.",
                     action = builtInDiagnostics
                 }
             }
@@ -1201,6 +1062,75 @@ function application.run(context)
         end
     end
 
+    local function commissioning()
+        local device=getDevice()
+        local guidance={
+            TOWER="Check the wireless modem and neighbours. Compare routes in both directions.",
+            SERVER="Match the core address. Check free space and the bottom archive drive.",
+            PDA="Check contact names. Send a test while the recipient is offline, then reconnect.",
+            DISPLAY="Configure each attached monitor. TEST boards use game minutes.",
+            STATION="Keep H1 held. Inspect the empty road before resync. No live authority provider.",
+            ARCHIVE="Use a known archive in the bottom drive. Verify the date and counts.",
+            TEST="Use Diagnostics on a spare. Track, power and access tests are simulations."
+        }
+        while true do
+            local net=context.network.getStatus()
+            local c=net.counters
+            local rows={}
+            local function row(label,value)
+                rows[#rows+1]={label=label.."  "..value,compactLabel=label.." "..value,detail=value}
+            end
+            row("1 Identity",device.address.." / "..device.type)
+            row("2 Modem",net.modemReady and (context.modemDriver.isWireless() and "wireless" or "wired") or "missing")
+            for _,name in ipairs(peripheral.getNames and peripheral.getNames() or {}) do
+                row(name,peripheral.getType(name) or "unknown")
+            end
+            row("3 Link",net.role=="ROUTER" and (net.neighbours.." neighbours") or net.selectedTower or "unknown")
+            local core=context.coreClient and context.coreClient.getStatus()
+            row("4 Core",core and (core.coreAddress.." "..(core.online and "online" or "unknown")) or "local")
+            row("5 Check",guidance[device.type] or "Configure the device and test the link.")
+            row("RX / TX / dup",c.modemEvents.." / "..c.framesSent.." / "..c.duplicates)
+            row("Queue / peak",net.pending.." / "..c.highWater)
+            row("Routes / retries",c.routeBuilds.." / "..c.retries)
+            row("Unreachable",tostring(c.unreachable))
+            row("Menu draws",tostring(menu.redraws))
+            if core then row("Cache writes",tostring(core.saves)) end
+            if context.stationController then
+                local snapshot=context.stationController.getSnapshot()
+                row("Max poll gap",string.format("%.2f s",snapshot.maxGap))
+                row("Events evicted",tostring(snapshot.droppedEvents))
+                for id,p in pairs(snapshot.platforms) do
+                    local w=p.wiring
+                    row(id,p.state.state.." "..w.inputSide.." D1/D2/D3 "..w.d1.."/"..w.d2.."/"..w.d3
+                        .." H1 "..snapshot.outputSide.." "..w.h1)
+                end
+            end
+            local profile=dofile("services/system/profile.lua")
+            local restore=profile.hasBackup()
+            row("Beacon / LSA",context.networkConfig.beaconInterval.."s / "..context.networkConfig.lsaInterval.."s")
+            row("Heartbeat",context.coreConfig.heartbeatInterval.."s")
+            rows[#rows+1]={label=restore and "Restore saved timings" or "Apply RC timings",timings=true}
+            rows[#rows+1]={label="Refresh",refresh=true}
+            rows[#rows+1]={label="Back",back=true}
+            local selected=menu.choose(ui,"Commissioning",rows,device,VERSION)
+            if selected.back then return end
+            if selected.timings then
+                ui.drawHeader("Test network only",device,VERSION)
+                print("Use matching timers on all peers.")
+                print("Keep the same radio channel and core.")
+                if ui.askYesNo(selected.label.." and reboot?") then
+                    local ok,why=pcall(profile.apply,restore)
+                    if ok then os.reboot() end
+                    print("Check both files before reboot. "..tostring(why))
+                    ui.pause()
+                end
+            elseif not selected.refresh then
+                ui.drawHeader("Commissioning",device,VERSION)
+                print("") print(selected.label) ui.pause()
+            end
+        end
+    end
+
     local function launchRoleApplication()
         local device = getDevice()
 
@@ -1258,6 +1188,10 @@ function application.run(context)
                 compactLabel = "Network",
                 description = "Inspect tower selection, routes, endpoints, queues and message storage.",
                 action = networkPage
+            },
+            {
+                label = "Commissioning checks",compactLabel="Commissioning",
+                description="Inspect identity, peripherals, link and role checks.", action=commissioning
             },
             {
                 label = "Diagnostics and tests",

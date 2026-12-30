@@ -265,6 +265,10 @@ function module.validate(config)
             "MCNet address must be configured"
     end
 
+    if config.address=="BROADCAST" or config.address=="TOWERS" or config.address=="ENDPOINTS"
+        or config.address~=cleanIdentifier(config.address) or not config.address:find("[A-Z0-9]") then
+        return false,"Use a unique address, not a group name"
+    end
     if not config.systemName
         or config.systemName == "" then
 

@@ -287,6 +287,7 @@ return {
         { source = "tests/trains/dispatch_test.lua", destination = "tests/trains/dispatch_test.lua", packages = "TESTS" },
         { source = "services/system/bench.lua", destination = "services/system/bench.lua", packages = "TESTS" },
         { source = "tests/system/bench_test.lua", destination = "tests/system/bench_test.lua", packages = "TESTS" },
+        { source = "services/system/profile.lua", destination = "services/system/profile.lua", packages = "CORE" },
         -- NETWORK
 
         -- Shared routed-network and messaging runtime used by every role.

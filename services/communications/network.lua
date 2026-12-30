@@ -81,6 +81,7 @@ function module.new(options)
 
     local generation, attachment = 0, nil
     local announced, due, phase = -1, nil, 0
+    local periodic = config.stagger and (now()+config.lsaInterval+os.getComputerID()%math.max(1,math.floor(config.lsaInterval/2))) or now()
     if config.stagger then
         phase = os.getComputerID() % math.max(1,math.floor(config.beaconInterval))
         lastBeacon = now() - config.beaconInterval + phase
@@ -113,9 +114,11 @@ function module.new(options)
     local function remember(map,id)
         local ring=rings[map]
         local slot=(ring.next or 0)%2048+1
-        if ring[slot] then map[ring[slot]]=nil end
-        ring[slot],ring.next= id,slot
-        map[id]=now()+config.seenTimeout
+        local old=ring[slot]
+        if old and map[old.id]==old.expires then map[old.id]=nil end
+        local expires=now()+config.seenTimeout
+        ring[slot],ring.next={id=id,expires=expires},slot
+        map[id]=expires
     end
 
     local function ensureModem(force)
@@ -458,7 +461,7 @@ function module.new(options)
     end
 
     local function processLSA(frame)
-        if not isTower() then
+        if not isTower() or type(frame.payload)~="table" or frame.payload.origin~=frame.origin then
             return
         end
 
@@ -795,7 +798,9 @@ function module.new(options)
             if routing.revision()~=announced and not due then
                 due=now()+2+(config.stagger and phase%4 or 0)
             end
-            if now()-lastLSA>=config.lsaInterval or (due and now()>=due) then
+            local refresh=now()>=periodic
+            if refresh then periodic=now()+config.lsaInterval end
+            if (refresh and now()-lastLSA>=config.lsaInterval/2) or (due and now()>=due) then
                 lastLSA,announced,due=now(),routing.revision(),nil
                 sendLSA()
             end

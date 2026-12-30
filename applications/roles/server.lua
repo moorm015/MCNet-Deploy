@@ -358,6 +358,7 @@ function application.run(context)
             start + 7
         )
 
+        ui.printField("Saves / omitted events",tostring(data.stats.saves or 0).." / "..tostring(data.stats.eventsSuppressed or 0),start+10)
         if archiveStatus
             and archiveStatus.storage then
 
@@ -544,6 +545,7 @@ function application.run(context)
 
             function(item)
                 return item.address
+                    .. " | age "..(item.ageSeconds and item.ageSeconds.."s" or "unknown")
                     .. " | "
                     .. tostring(
                         item.type

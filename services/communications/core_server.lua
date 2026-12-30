@@ -175,6 +175,7 @@ function module.new(network, initialDevice, config, path)
         local result = {}
         for _, entry in pairs(store.devices) do
             local item = deepCopy(entry)
+            item.ageSeconds=item.lastSeenClock and math.floor(now()-item.lastSeenClock)
             item.lastSeenClock = nil
             result[#result + 1] = item
         end
@@ -186,6 +187,7 @@ function module.new(network, initialDevice, config, path)
         local result = {}
         for _, entry in pairs(store.towers) do
             local item = deepCopy(entry)
+            item.ageSeconds=item.lastSeenClock and math.floor(now()-item.lastSeenClock)
             item.lastSeenClock = nil
             result[#result + 1] = item
         end

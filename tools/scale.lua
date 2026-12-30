@@ -69,6 +69,8 @@ for _,v in ipairs(nodes) do builds=builds+(v.net.getStatus().counters.routeBuild
 local online=nodes[towers+1].core.getSnapshot().totals.devicesOnline
 if not base then
     assert(online==size,"online "..online.."/"..size)
-    assert(tx<120*(towers*3+size) and writes<size+20, "idle budget exceeded")
+    local idleLimit=({[6]=250,[80]=width==2 and 15000 or 12000,[150]=20000,[300]=36000})[size]
+    local peakLimit=({[6]=40,[80]=3000,[150]=3500,[300]=4500})[size]
+    assert(tx<idleLimit and writes<=math.ceil(size/4) and burst<peakLimit and peak<peakLimit,"budget exceeded")
 end
 return warmTx,burst,tx,peak,rx,lsa,scans,writes,bytes,online,builds

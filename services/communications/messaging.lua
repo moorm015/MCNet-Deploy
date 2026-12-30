@@ -117,7 +117,7 @@ function module.new(network, initialDevice, options)
     end
 
     local function storeIncoming(packet, mailboxDelivery)
-        if type(packet.payload) ~= "table" then return end
+        if type(packet.payload) ~= "table" then return false end
         local messageId = tostring(packet.payload.messageId or packet.id)
         if mailboxDelivery and packet.source~=coreAddress then return false end
         local seen=findInbox(messageId)
@@ -168,7 +168,10 @@ function module.new(network, initialDevice, options)
     end)
 
     network.on("MAILBOX", function(packet)
-        if type(packet.payload) ~= "table" then return end
+        if packet.type=="SUBMIT" or packet.type=="STATUS_REQUEST" or packet.type=="DELIVERED" then
+            return device.type=="SERVER"
+        end
+        if type(packet.payload) ~= "table" then return false end
         local messageId = tostring(packet.payload.messageId or "")
         local item = findOutbox(messageId)
         if not item or packet.source~=coreAddress or item.status=="DELIVERED" then return end
