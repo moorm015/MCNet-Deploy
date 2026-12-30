@@ -77,7 +77,20 @@ for role in pairs(manifest.packages.roles) do
     local id=role=="DEFAULT" and "COMPUTER" or role
     mockDisk[".mcnet/device.lua"]="return {type='"..id.."',address='MC-7',systemName='Fixture'}"
     mockDisk[".mcnet/settings.lua"]="return {bootTarget='role'}"
-    mockDisk[".mcnet/messages.lua"]="return {}"
+    local identity=mockDisk[".mcnet/device.lua"]
+    local settings=mockDisk[".mcnet/settings.lua"]
+    local contacts='return {contacts={{name="Sam",address="PC-8"}}}'
+    mockDisk[".mcnet/contacts.lua"]=contacts
+    mockDisk[".mcnet/messages.lua"]=[[
+return {
+    inbox={{id="IN",text="saved mail",unread=true}},
+    outbox={
+        {id="M1",from="MC-7",to="PC-8",text="pending",status="SUBMITTING",day=1,time=3.25},
+        {id="M2",status="STORED"},
+        {id="M3",status="DELIVERED"},
+    },
+}
+]]
     local reached=false
     local function noop() end
     term=setmetatable({getSize=function() return 51,19 end,isColor=function() return true end},
@@ -93,12 +106,27 @@ for role in pairs(manifest.packages.roles) do
     parallel={waitForAny=function(app,...) app() end}
     local output=""
     print=function(x) output=output.." "..tostring(x) end
-    local _,reason=pcall(dofile,"kernel/boot.lua")
-    assert(reached,role.." "..tostring(reason).." "..output)
-    mockDisk[".mcnet/messages.lua"]="untouched"
+    local function verifyLegacy()
+        assert(mockDisk[".mcnet/device.lua"]==identity)
+        assert(mockDisk[".mcnet/settings.lua"]==settings)
+        assert(mockDisk[".mcnet/contacts.lua"]==contacts)
+        local m=dofile(".mcnet/messages.lua")
+        assert(#m.inbox==1 and m.inbox[1].text=="saved mail" and m.inbox[1].unread)
+        local item=m.outbox[1]
+        assert(#m.outbox==3 and item.id=="M1" and item.text=="pending" and item.packetId)
+        assert(item.status=="SUBMITTING" and item.from=="MC-7" and item.to=="PC-8")
+        assert(m.outbox[2].status=="STORED" and m.outbox[3].status=="DELIVERED")
+    end
+    for i=1,2 do
+        reached=false
+        local _,reason=pcall(dofile,"kernel/boot.lua")
+        assert(reached,role.." "..tostring(reason).." "..output)
+        verifyLegacy()
+    end
     assert(not pcall(boot,"kit"))
     boot("kit","rollback")
-    assert(mockDisk.startup=="old" and mockDisk[".mcnet/messages.lua"]=="untouched")
+    assert(mockDisk.startup=="old")
+    verifyLegacy()
 end
 local prior=mockDisk[".mcnet/device.lua"]
 boot("kit","role",{type="TOWER",address="TWR-001",computerID=7})

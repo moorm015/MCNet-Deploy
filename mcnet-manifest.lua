@@ -1,6 +1,6 @@
 -- MCNet deployment manifest
 
--- Version 0.11.0-rc1
+-- Version 0.11.0-rc2-dev
 
 -- Modular package layout
 
@@ -28,7 +28,7 @@ return {
 
     name = "MCNet",
 
-    version = "0.11.0-rc1",
+    version = "0.11.0-rc2-dev",
 
     protocol = 1,
 

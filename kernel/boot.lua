@@ -1,5 +1,5 @@
 -- MCNet root boot kernel
--- Version 0.11.0-rc1
+-- Version 0.11.0-rc2-dev
 -- Modular-installation ready.
 --
 -- Shared MCNet services are loaded on every configured device. Role-specific
@@ -12,7 +12,7 @@
 -- This kernel never deletes them. A future role-package change may remove old
 -- role CODE while retaining its saved configuration for later reuse.
 
-local VERSION = "0.11.0-rc1"
+local VERSION = "0.11.0-rc2-dev"
 local PROTOCOL = 1
 
 
@@ -27,7 +27,7 @@ local function plainFailure(message)
     print("")
     print("Run bootstrap to repair or sync this device.")
 
-    error("MCNet boot stopped", 0)
+    error("MCNet boot stopped: " .. tostring(message), 0)
 end
 
 local function load(path)

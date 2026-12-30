@@ -42,13 +42,17 @@ while true do
         return
     end
 
-    local completed = os.run(getfenv(), BOOT_PATH)
+    -- CraftOS os.run prints the error and returns only a boolean.
+    -- Keep its environment and protected call, retaining the original error.
+    local kernel, reason = loadfile(BOOT_PATH, getfenv())
+    local completed = false
+    if kernel then completed, reason = pcall(kernel) end
     failures = failures + 1
 
     if completed then
         appendLog("Kernel exited; supervisor restarting it")
     else
-        appendLog("Kernel failed; supervisor restarting it")
+        appendLog("Kernel failed: " .. tostring(reason))
     end
 
     term.setBackgroundColor(colors.black)
