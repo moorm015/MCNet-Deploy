@@ -99,7 +99,10 @@ local function write(p,s)
     local f=assert(fs.open(p,"w"),"Cannot stage "..p)
     f.write(s)
     f.close()
-    assert(readFile(p)==s,"Write verification failed "..p)
+    local saved=readFile(p)
+    -- CC 1.75 text handles omit the last LF. Require its byte on disk.
+    if saved~=s and saved.."\n"==s and fs.getSize(p)==#s then saved=saved.."\n" end
+    assert(saved==s,"Write verification failed "..p)
 end
 local function move(p,q)
     ensure(q)
@@ -108,7 +111,8 @@ end
 local function checked(name)
     local path=not online and fs.combine(root,name)
     local s
-    if path and fs.exists(path) then s=readFile(path)
+    local onDisk=path and fs.exists(path)
+    if onDisk then s=readFile(path)
     else
         local url=online and base or readFile(fs.combine(root,"source.url")):match("^%s*(%S+)%s*$")
         assert(url and url:match("^https?://") and url:sub(-1)=="/","Invalid kit URL")
@@ -122,6 +126,13 @@ local function checked(name)
     for i=1,#s do
         a=(a+s:byte(i))%65521
         b=(a+b)%65521
+    end
+    -- HTTP and kit readAll can lose one terminal LF. Try exactly that
+    -- byte only on mismatch, still requiring the original pinned Adler-32.
+    if b*65536+a~=expected[name] and (not onDisk or fs.getSize(path)==#s+1) then
+        a=(a+10)%65521
+        b=(a+b)%65521
+        s=s.."\n"
     end
     assert(b*65536+a==expected[name],"Wrong kit file "..name)
     assert(loadstring(s,"@"..name))

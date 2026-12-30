@@ -23,16 +23,36 @@ for k,v in pairs(_G) do env[k]=v end
 env._G=env
 local pin="8c0ac81dbaf3df77dbfbe43bcf220795fd2bf1cf"
 local base="https://raw.githubusercontent.com/moorm015/MCNet-Deploy/"..pin.."/"
+-- Both 1.75 text readers join lines without the final line terminator.
+local function readAll(s) return (s:gsub("\r\n","\n"):gsub("\n$","")) end
+local open=fs.open
+fs.getSize=function(p) return #mockDisk[p] end
+fs.open=function(p,mode)
+    local f=open(p,mode)
+    if f and mode=="r" then
+        local read=f.readAll
+        f.readAll=function() return readAll(read()) end
+    end
+    return f
+end
 env.http={get=function(url)
     assert(url:sub(1,#base)==base,url)
     local data=assert(mockDisk["kit/"..url:sub(#base+1)],url)
-    return {readAll=function() return data end,close=function() end}
+    return {readAll=function() return readAll(data) end,close=function() end}
 end}
 setmetatable(env,{__index=env})
 local online=setfenv(assert(loadstring(installerSource,"@.mcnet-installer.lua")),env)
+local index="kit/mcnet-manifest.lua"
+local originalIndex=mockDisk[index]
+mockDisk[index]="X"..originalIndex:sub(2)
+local ok,err=pcall(online)
+assert(not ok and err:find("Wrong kit file mcnet-manifest.lua",1,true) and mockDisk.startup=="old")
+mockDisk[index]=originalIndex
 online()
 assert(dofile(".mcnet/install_state.lua").revision==pin)
+assert(mockDisk.startup==mockDisk["kit/startup.lua"])
 online(nil,"rollback")
+fs.open=open
 assert(mockDisk.startup=="old" and mockDisk[".mcnet/messages.lua"]=="untouched")
 local bad="kit/kernel/boot.lua"
 local original=mockDisk[bad]
