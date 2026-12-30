@@ -611,8 +611,26 @@ function module.new(options)
     local stationFault = nil
 
     local eventQueue = {}
+    local droppedEvents,cycles,maxGap,lastCycle=0,0,0,nil
+    local function record(e)
+        if #eventQueue>=128 then
+            table.remove(eventQueue,1)
+            droppedEvents=droppedEvents+1
+        end
+        eventQueue[#eventQueue+1]=e
+    end
+    local authority=options.authority
+    local function authorised(id,item)
+        if not authority or stationConfig.status~="OPEN" or (item.config.status or "OPEN")~="OPEN" then return false end
+        local state=item.controller.getState()
+        local ok,allowed=pcall(authority,id,state.trainId)
+        return ok and allowed==true
+    end
+    local function revoke()
+        for _,item in pairs(platforms) do item.controller.hold() end
+    end
 
-    local lastSnapshot = nil
+
 
     local lastOutput = nil
 
@@ -648,8 +666,7 @@ function module.new(options)
             end
         end
 
-        eventQueue[#eventQueue + 1] =
-            event
+        record(event)
     end
 
     local function buildPlatforms()
@@ -758,11 +775,12 @@ function module.new(options)
         return result
     end
 
+    local sides
     local function readInputCache()
         local result = {}
 
         for _, side in ipairs(
-            getInputSides()
+            sides
         ) do
             result[side] =
                 redstone.getBundledInput(
@@ -819,8 +837,11 @@ function module.new(options)
             local item =
                 platforms[id]
 
-            if item.controller.wantsRelease()
-                and not item.controller.isFaulted() then
+            if item.controller.wantsRelease() and not authorised(id,item) then
+                item.controller.hold()
+                queueEvent("AUTHORITY_WITHDRAWN",{platformId=id})
+            end
+            if item.controller.wantsRelease() and not item.controller.isFaulted() then
 
                 output =
                     bundledAdd(
@@ -873,7 +894,7 @@ function module.new(options)
             local state,
                 platformEvents =
                 item.controller.update(
-                    inputs
+                    inputs,true
                 )
 
             for _, event in ipairs(
@@ -891,10 +912,7 @@ function module.new(options)
                 ] =
                     deepCopy(event)
 
-                eventQueue[
-                    #eventQueue + 1
-                ] =
-                    deepCopy(event)
+                record(event)
             end
         end
 
@@ -964,38 +982,41 @@ function module.new(options)
     -- Put the whole station into its safest physical state before doing
     -- anything else.
     writeFailSafe()
-
     buildPlatforms()
+    sides=getInputSides()
+    local used={}
+    local function claim(side,bit)
+        local key=side..":"..tostring(bit)
+        if used[key] or bit<1 or bit>32768 then return false end
+        local b=bit
+        while b>1 do b=b/2 end
+        if b~=1 then return false end
+        used[key]=true
+        return true
+    end
+    for _,c in ipairs(stationConfig.platforms or {}) do
+        local w=platforms[c.id] and platforms[c.id].wiring
+        if c.enabled~=false and (not w or not claim(w.inputSide,w.d1)
+            or not claim(w.inputSide,w.d2) or not claim(w.inputSide,w.d3)
+            or not claim(ioConfig.outputSide,w.h1)) then
+            return nil,"Missing or conflicting wiring on "..tostring(c.id)
+        end
+    end
 
-    lastSnapshot =
-        makeSnapshot()
-
-    function controller.update()
-        local cycleEvents =
-            updatePlatforms()
-
+    function controller.update(background)
+        local t=nowClock()
+        if lastCycle then maxGap=math.max(maxGap,t-lastCycle) end
+        cycles,lastCycle=cycles+1,t
+        local events=updatePlatforms()
         writeCombinedOutput()
-
-        lastSnapshot =
-            makeSnapshot()
-
-        return deepCopy(
-            lastSnapshot
-        ),
-            deepCopy(
-                cycleEvents
-            )
+        if not background then return controller.getSnapshot(),events end
     end
 
     function controller.getSnapshot()
-        if not lastSnapshot then
-            lastSnapshot =
-                makeSnapshot()
-        end
-
-        return deepCopy(
-            lastSnapshot
-        )
+        local snapshot=makeSnapshot()
+        snapshot.cycles,snapshot.maxGap,snapshot.droppedEvents=cycles,maxGap,droppedEvents
+        snapshot.authorityAvailable=authority~=nil
+        return snapshot
     end
 
     function controller.getStationConfig()
@@ -1110,6 +1131,9 @@ function module.new(options)
                 )
         end
 
+        if not authorised(platformId,item) then
+            return false,"HOLD - open platform and verified downstream authority required"
+        end
         local released, reason =
             item.controller.requestDeparture(
                 trainId
@@ -1210,6 +1234,7 @@ function module.new(options)
 
         if emergencyHold then
             writeFailSafe()
+            revoke()
 
             queueEvent(
                 "EMERGENCY_HOLD",
@@ -1240,8 +1265,6 @@ function module.new(options)
             )
         end
 
-        lastSnapshot =
-            makeSnapshot()
 
         return true
     end
@@ -1353,14 +1376,13 @@ function module.new(options)
         }
 
         writeFailSafe()
+        revoke()
 
         queueEvent(
             "STATION_FAULT",
             stationFault
         )
 
-        lastSnapshot =
-            makeSnapshot()
 
         return true
     end
@@ -1374,8 +1396,6 @@ function module.new(options)
             "STATION_FAULT_CLEARED"
         )
 
-        lastSnapshot =
-            makeSnapshot()
 
         return true
     end
@@ -1386,7 +1406,7 @@ function module.new(options)
         -- First update establishes detector state. If a platform detector is
         -- active at startup, platform_controller will fail safe and request
         -- operator resynchronisation.
-        controller.update()
+        controller.update(true)
 
         local timer =
             os.startTimer(
@@ -1401,7 +1421,7 @@ function module.new(options)
             if event[1] == "timer"
                 and event[2] == timer then
 
-                controller.update()
+                controller.update(true)
 
                 timer =
                     os.startTimer(
@@ -1409,7 +1429,7 @@ function module.new(options)
                     )
 
             elseif event[1] == "redstone" then
-                controller.update()
+                controller.update(true)
 
             elseif event[1] == "terminate" then
                 controller.stop()

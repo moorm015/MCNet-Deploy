@@ -325,6 +325,9 @@ local function normalisePlatform(value, index)
             ),
 
         -- Logical station-control points.
+        approachTimeout = math.max(0,tonumber(value.approachTimeout) or 0),
+        departureTimeout = math.max(0,tonumber(value.departureTimeout) or 0),
+        dwellSeconds = math.max(0,tonumber(value.dwellSeconds) or 0),
         approachSensor = approachSensor,
         berthSensor = berthSensor,
         exitSensor = exitSensor,

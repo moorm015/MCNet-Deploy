@@ -530,6 +530,7 @@ function application.run(context)
     end
 
     local tests = {
+        {label="Local interlocking",compactLabel="Local interlocking",path="tests/trains/interlocking_test.lua"},
         {label="Block controller tests", compactLabel="Block", path="tests/trains/block_controller_test.lua"},
         {label="Infrastructure tests", compactLabel="Survey", path="tests/trains/infrastructure_test.lua"},
         {

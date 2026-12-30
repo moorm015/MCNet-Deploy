@@ -271,6 +271,7 @@ local function newStation()
     local controller,
         reason =
         stationControllerModule.new({
+            authority=function() return true end, -- simulated local interlock
             platformControllerModule =
                 platformController,
 
@@ -945,51 +946,18 @@ runTest(
 )
 
 runTest(
-    "releasing emergency hold restores valid release requests",
+    "clearing emergency retains HOLD until fresh authority",
     function()
-        local controller =
-            newStation()
-
-        berthBoth(
-            controller
-        )
-
-        assertTrue(
-            controller.requestDeparture(
-                "P1"
-            )
-        )
-
-        assertTrue(
-            controller.requestDeparture(
-                "P2"
-            )
-        )
-
-        controller.setEmergencyHold(
-            true
-        )
-
-        assertEqual(
-            getOutput(),
-            0
-        )
-
-        controller.setEmergencyHold(
-            false
-        )
-
-        assertFalse(
-            controller.isEmergencyHold()
-        )
-
-        assertEqual(
-            getOutput(),
-            combine(
-                colors.white,
-                colors.orange
-            )
-        )
+        local c=newStation()
+        berthBoth(c)
+        assertTrue(c.requestDeparture("P1"))
+        assertTrue(c.requestDeparture("P2"))
+        c.setEmergencyHold(true)
+        c.setEmergencyHold(false)
+        assertFalse(c.isEmergencyHold())
+        assertEqual(getOutput(),0)
+        assertTrue(c.requestDeparture("P1"))
+        assertEqual(getOutput(),colors.white)
     end
 )
 
@@ -1041,42 +1009,26 @@ runTest(
 )
 
 runTest(
-    "clearing station fault restores valid platform command",
+    "clearing station fault requires fresh permission",
     function()
-        local controller =
-            newStation()
-
-        arriveP1(
-            controller
-        )
-
-        assertTrue(
-            controller.requestDeparture(
-                "P1"
-            )
-        )
-
-        controller.setStationFault(
-            "TEST",
-            "Test"
-        )
-
-        assertEqual(
-            getOutput(),
-            0
-        )
-
-        controller.clearStationFault()
-
-        assertTrue(
-            colourHas(
-                getOutput(),
-                colors.white
-            ),
-            "Existing safe release request should be recombined after station fault clears"
-        )
+        local c=newStation()
+        arriveP1(c)
+        assertTrue(c.requestDeparture("P1"))
+        c.setStationFault("TEST","Test")
+        c.clearStationFault()
+        assertEqual(getOutput(),0)
+        assertTrue(c.requestDeparture("P1"))
+        assertEqual(getOutput(),colors.white)
     end
 )
+
+runTest("absent downstream interlock never releases",function()
+    resetMock()
+    local c=assert(stationControllerModule.new({stationConfig=makeStationConfig(),ioConfig=makeIOConfig()}))
+    arriveP1(c)
+    assertFalse(c.requestDeparture("P1"))
+    assertEqual(getOutput(),0)
+end)
 
 runTest(
     "startup active detector faults only affected platform",

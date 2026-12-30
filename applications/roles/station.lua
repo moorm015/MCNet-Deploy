@@ -66,8 +66,8 @@ function application.run(context)
         local config =
             getStationConfig()
 
-        return config.stationId
-            or config.mapId
+        return config.mapId
+            or config.stationId
             or "CENTRAL"
     end
 
@@ -843,7 +843,7 @@ function application.run(context)
                 compactLabel =
                     "Authorise",
                 description =
-                    "Power H1 and allow the berthed train to leave.",
+                    "Requires confirmed downstream authority.",
                 confirm = true
             },
             {
@@ -1191,7 +1191,7 @@ function application.run(context)
 
             showMessage(
                 "Emergency hold released",
-                "Normal platform release control restored."
+                "HOLD retained. Reauthorise each departure."
             )
         end
     end

@@ -604,8 +604,7 @@ function module.new(config)
 
         -- D3 ON: departure reaches exit detector.
         if d3Rise then
-            if state.state == "RELEASED"
-                or state.state == "BERTHED" then
+            if state.state == "RELEASED" then
 
                 state.sawExit =
                     true
@@ -659,7 +658,10 @@ function module.new(config)
         -- D3 OFF after D3 ON:
         -- whole consist has cleared the platform.
         if d3Fall then
-            if state.sawExit
+            if state.sawExit and state.state=="DEPARTING" and (state.d1 or state.d2) then
+                setFault("INCOMPLETE_EXIT","Exit cleared with another detector active")
+                return
+            elseif state.sawExit
                 and state.state == "DEPARTING" then
 
                 hold()
@@ -754,7 +756,7 @@ function module.new(config)
         end
     end
 
-    function controller.update(inputs)
+    function controller.update(inputs, internal)
         events = {}
 
         updateSensors(
@@ -766,6 +768,7 @@ function module.new(config)
             processTimeouts()
         end
 
+        if internal then return nil,events end
         return deepCopy(state),
             deepCopy(events)
     end
