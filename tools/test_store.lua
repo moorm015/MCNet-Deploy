@@ -29,3 +29,25 @@ assert(sent[3]=="RECEIPT" and server.getSnapshot().mailbox.pending==1)
 local path=server.getStorePath()
 fs.move(path,path..".prev")
 assert(data.load(path).mailbox.M.to=="PDA-2")
+
+-- CC 1.75 returns joined lines with no terminal newline.
+local original=fs.open
+fs.open=function(p,m)
+    local f=original(p,m)
+    if f and m=="r" then
+        local read=f.readAll
+        f.readAll=function() return (read():gsub("\n$","")) end
+    end
+    return f
+end
+local path=".mcnet/fixture.lua"
+assert(data.save(path,{flag=true}))
+assert(data.load(path).flag)
+mockDisk[path..".tmp"]="return {flag=false}\n"
+assert(data.load(path).flag)
+mockDisk[path]=nil
+assert(data.load(path).flag==false and not fs.exists(path..".tmp"))
+mockDisk[path]=nil
+mockDisk[path..".tmp"]="return {flag="
+assert(not pcall(data.load,path) and not fs.exists(path) and fs.exists(path..".tmp"))
+fs.open=original

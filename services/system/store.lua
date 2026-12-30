@@ -71,7 +71,15 @@ function store.read(path) return store.parse(read(path)) end
 function store.load(path)
     if not fs.exists(path) and fs.exists(path..".prev") then fs.move(path..".prev",path) end
     if fs.exists(path) then return store.read(path) end
-    if fs.exists(path..".tmp") then error("Inspect interrupted write "..path..".tmp") end
+    local tmp=path..".tmp"
+    if fs.exists(tmp) then
+        -- RC1 left complete first writes here on CraftOS 1.7. Only
+        -- recover a complete data table when neither committed copy exists.
+        local ok,data=pcall(store.read,tmp)
+        assert(ok,"Inspect interrupted write "..tmp)
+        fs.move(tmp,path)
+        return data
+    end
     return {}
 end
 function store.save(path,data)
@@ -79,7 +87,9 @@ function store.save(path,data)
     local ok,err=pcall(function()
         local dir=fs.getDir(path)
         if dir~="" and not fs.exists(dir) then fs.makeDir(dir) end
-        local s="return "..textutils.serialize(data).."\n"
+        -- CC 1.75 readAll strips the final line terminator. End at
+        -- the closing brace so verification still requires exact equality.
+        local s="return "..textutils.serialize(data)
         local f=assert(fs.open(tmp,"w"),"Cannot write "..tmp)
         local written,why=pcall(f.write,s)
         f.close()
