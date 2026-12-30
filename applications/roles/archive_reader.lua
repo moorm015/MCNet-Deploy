@@ -61,11 +61,7 @@ local function readLuaFile(path)
             .. tostring(path)
     end
 
-    local loaded, value =
-        pcall(
-            dofile,
-            path
-        )
+    local loaded, value = pcall(dofile("services/system/store.lua").read, path)
 
     if not loaded then
         return false,

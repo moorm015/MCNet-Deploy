@@ -280,6 +280,7 @@ return {
 
         -- ================================================================
 
+        { source = "services/system/store.lua", destination = "services/system/store.lua", packages = "CORE" },
         -- NETWORK
 
         -- Shared routed-network and messaging runtime used by every role.

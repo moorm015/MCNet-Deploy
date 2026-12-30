@@ -26,34 +26,21 @@ local function normaliseStore(value)
     value = type(value) == "table" and value or {}
     if type(value.inbox) ~= "table" then value.inbox = {} end
     if type(value.outbox) ~= "table" then value.outbox = {} end
+    value.seen=value.seen or {}
     return value
 end
 
+local storage=dofile("services/system/store.lua")
 local function loadStore(path)
-    if not fs.exists(path) then return normaliseStore({}) end
-    local loaded, value = pcall(dofile, path)
-    if not loaded then return normaliseStore({}) end
-    return normaliseStore(value)
+    return normaliseStore(storage.load(path))
 end
 
 local function trim(list)
     while #list > MAX_MESSAGES do table.remove(list, 1) end
 end
 
-local function saveStore(store, path)
-    local directory = fs.getDir(path)
-    if directory ~= "" and not fs.exists(directory) then fs.makeDir(directory) end
-    local temporary = path .. ".tmp"
-    if fs.exists(temporary) then fs.delete(temporary) end
-    local file = fs.open(temporary, "w")
-    if not file then return false, "Could not write message store" end
-    file.write("return ")
-    file.write(textutils.serialize(store))
-    file.write("\n")
-    file.close()
-    if fs.exists(path) then fs.delete(path) end
-    fs.move(temporary, path)
-    return true
+local function saveStore(data,path)
+    return storage.save(path,data)
 end
 
 function module.new(network, initialDevice, options)
@@ -132,7 +119,12 @@ function module.new(network, initialDevice, options)
     local function storeIncoming(packet, mailboxDelivery)
         if type(packet.payload) ~= "table" then return end
         local messageId = tostring(packet.payload.messageId or packet.id)
-        if not findInbox(messageId) then
+        if mailboxDelivery and packet.source~=coreAddress then return false end
+        local seen=findInbox(messageId)
+        if not seen then
+            for _,id in ipairs(store.seen) do if id==messageId then seen=true break end end
+        end
+        if not seen then
             local originalSource = tostring(packet.payload.originalSource or packet.source)
             local item = {
                 id = messageId,
@@ -148,27 +140,39 @@ function module.new(network, initialDevice, options)
                 route = mailboxDelivery and "CORE" or "DIRECT"
             }
             table.insert(store.inbox, item)
-            trim(store.inbox)
-            saveStore(store, storePath)
+            local removed
+            if #store.inbox>MAX_MESSAGES then removed=table.remove(store.inbox,1) end
+            table.insert(store.seen,messageId)
+            local expired
+            if #store.seen>1000 then expired=table.remove(store.seen,1) end
+            if not saveStore(store, storePath) then
+                table.remove(store.inbox)
+                table.remove(store.seen)
+                if removed then table.insert(store.inbox,1,removed) end
+                if expired then table.insert(store.seen,1,expired) end
+                return false
+            end
             if os.queueEvent then os.queueEvent("mcnet_message_received", item.id, item.from) end
         end
 
         if mailboxDelivery then
-            local mailboxServer = tostring(packet.payload.mailboxServer or coreAddress)
+            local mailboxServer = coreAddress
             network.send(mailboxServer, "MAILBOX", "DELIVERED", { messageId = messageId }, { priority = 7 })
         end
     end
 
     network.on("MESSAGING", function(packet)
-        if packet.type == "TEXT" then storeIncoming(packet, false)
-        elseif packet.type == "MAILBOX_DELIVERY" then storeIncoming(packet, true) end
+        if packet.type == "TEXT" then return storeIncoming(packet, false)
+        elseif packet.type == "MAILBOX_DELIVERY" then return storeIncoming(packet, true) end
+        return false
     end)
 
     network.on("MAILBOX", function(packet)
         if type(packet.payload) ~= "table" then return end
         local messageId = tostring(packet.payload.messageId or "")
         local item = findOutbox(messageId)
-        if not item then return end
+        if not item or packet.source~=coreAddress or item.status=="DELIVERED" then return end
+        local previous=copyTable(item)
 
         if packet.type == "RECEIPT" and packet.payload.state == "STORED" then
             item.status = "STORED"
@@ -193,7 +197,10 @@ function module.new(network, initialDevice, options)
                 item.deliveredTime = os.time and os.time() or 0
             end
         end
-        saveStore(store, storePath)
+        if not saveStore(store,storePath) then
+            item.status=previous.status
+            return false
+        end
     end)
 
     network.onDelivery(function(packetId, status, reason)
@@ -201,7 +208,7 @@ function module.new(network, initialDevice, options)
         if not mapped then return end
         if status == "DELIVERED" or status == "FAILED" then packetMap[packetId] = nil end
         local item = findOutbox(mapped.messageId)
-        if not item then return end
+        if not item or item.status=="DELIVERED" or item.status=="STORED" then return end
 
         if mapped.kind == "SUBMIT" then
             if status == "DELIVERED" then
@@ -253,9 +260,19 @@ function module.new(network, initialDevice, options)
             status = "QUEUED",
             route = "CORE"
         }
+        local removed,index
+        if #store.outbox>=MAX_MESSAGES then
+            for i,m in ipairs(store.outbox) do
+                if m.status=="DELIVERED" then index=i removed=table.remove(store.outbox,i) break end
+            end
+            if not removed then return false,"Outbox full of unresolved messages" end
+        end
         table.insert(store.outbox, item)
-        trim(store.outbox)
-        saveStore(store, storePath)
+        if not saveStore(store, storePath) then
+            table.remove(store.outbox)
+            if removed then table.insert(store.outbox,index,removed) end
+            return false,"Cannot save outgoing message"
+        end
         local sent, reason = submitToCore(item)
         if not sent then return false, reason end
         return true, item.id

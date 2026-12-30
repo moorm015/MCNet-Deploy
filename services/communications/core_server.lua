@@ -41,31 +41,13 @@ local function normaliseStore(value)
     return value
 end
 
+local storage=dofile("services/system/store.lua")
 local function loadStore(path)
-    if not fs.exists(path) then return normaliseStore({}) end
-    local loaded, value = pcall(dofile, path)
-    if not loaded then return normaliseStore({}) end
-    return normaliseStore(value)
+    return normaliseStore(storage.load(path))
 end
 
-local function saveStore(store, path)
-    local serial = deepCopy(store)
-    for _, item in pairs(serial.devices or {}) do item.lastSeenClock = nil end
-    for _, item in pairs(serial.towers or {}) do item.lastSeenClock = nil end
-    for _, item in pairs(serial.mailbox or {}) do item.deliveryPacketId = nil end
-    local directory = fs.getDir(path)
-    if directory ~= "" and not fs.exists(directory) then fs.makeDir(directory) end
-    local temporary = path .. ".tmp"
-    if fs.exists(temporary) then fs.delete(temporary) end
-    local file = fs.open(temporary, "w")
-    if not file then return false, "Could not write core server store" end
-    file.write("return ")
-    file.write(textutils.serialize(serial))
-    file.write("\n")
-    file.close()
-    if fs.exists(path) then fs.delete(path) end
-    fs.move(temporary, path)
-    return true
+local function saveStore(store,path)
+    return storage.save(path,store)
 end
 
 local function safeTrim(list, maximum)
@@ -308,6 +290,7 @@ function module.new(network, initialDevice, config, path)
         if messageId == "" or destination == "" then return end
 
         local item = store.mailbox[messageId]
+        local isNew=not item
         if not item then
             local mailboxCount = 0
             for _ in pairs(store.mailbox) do mailboxCount = mailboxCount + 1 end
@@ -352,12 +335,16 @@ function module.new(network, initialDevice, config, path)
             recordEvent("MAIL", "Stored message " .. messageId .. " for " .. destination, packet.source)
         end
 
+        if item.from~=packet.source or item.to~=destination then return false end
+        if not save(true) then
+            if isNew then store.mailbox[messageId]=nil store.stats.mailboxStored=store.stats.mailboxStored-1 end
+            return false
+        end
         if item.state == "DELIVERED" then
             sendMailboxState(packet.source, messageId, "DELIVERED")
         else
             sendMailboxState(packet.source, messageId, "STORED")
         end
-        save(true)
     end
 
     local function confirmDelivery(packet)
@@ -375,8 +362,12 @@ function module.new(network, initialDevice, config, path)
         item.deliveredDay, item.deliveredTime = stamp()
         store.stats.mailboxDelivered = store.stats.mailboxDelivered + 1
         recordEvent("MAIL", "Delivered message " .. messageId .. " to " .. item.to, item.to)
+        if not save(true) then
+            item.state="PENDING"
+            store.stats.mailboxDelivered=store.stats.mailboxDelivered-1
+            return false
+        end
         sendMailboxState(item.from, messageId, "DELIVERED")
-        save(true)
     end
 
     local function reportMailboxStatus(packet)
@@ -412,8 +403,8 @@ function module.new(network, initialDevice, config, path)
     end)
 
     network.on("MAILBOX", function(packet)
-        if packet.type == "SUBMIT" then storeMessage(packet)
-        elseif packet.type == "DELIVERED" then confirmDelivery(packet)
+        if packet.type == "SUBMIT" then return storeMessage(packet)
+        elseif packet.type == "DELIVERED" then return confirmDelivery(packet)
         elseif packet.type == "STATUS_REQUEST" then reportMailboxStatus(packet) end
     end)
 

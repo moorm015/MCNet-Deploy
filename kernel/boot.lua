@@ -97,6 +97,7 @@ local sharedRequiredFiles = {
     "services/ui/loading.lua",
     "services/ui/menu.lua",
 
+    "services/system/store.lua",
     "services/system/settings.lua",
     "services/system/device_config.lua",
     "services/system/diagnostics.lua",
